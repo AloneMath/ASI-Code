@@ -15,6 +15,7 @@ jobs:
     # whole workflow invalid and no jobs run). Expose only a boolean here.
     env:
       HAS_OPENAI_GATEWAY: ${{ secrets.OPENAI_BASE_URL != '' && secrets.OPENAI_API_KEY != '' }}
+      HAS_PROVIDER_CREDENTIALS: ${{ secrets.OPENAI_API_KEY != '' || secrets.DEEPSEEK_API_KEY != '' }}
 
     steps:
       - name: Checkout
@@ -79,7 +80,7 @@ jobs:
             -Append
 
       - name: Windows machine-readable CI report
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'windows-latest' && env.HAS_PROVIDER_CREDENTIALS == 'true'
         shell: pwsh
         env:
           OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
@@ -106,6 +107,12 @@ jobs:
             -AllowReviewJsonNetworkError `
             -AllowSubagentNetworkError `
             -AllowGatewayNetworkError
+
+      - name: Skip machine-readable CI report (no provider credentials)
+        if: matrix.os == 'windows-latest' && env.HAS_PROVIDER_CREDENTIALS != 'true'
+        shell: pwsh
+        run: |
+          Write-Host "Skipping provider-backed machine-readable report: no OpenAI or DeepSeek API key is configured."
 
       - name: Upload smoke report artifacts
         if: matrix.os == 'windows-latest'
