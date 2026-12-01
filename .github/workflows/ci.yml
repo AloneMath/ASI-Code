@@ -26,6 +26,9 @@ jobs:
       - name: Cargo check (release)
         run: cargo check --release
 
+      - name: Cargo build (release)
+        run: cargo build --release
+
       - name: Cargo test (release)
         run: cargo test --release
 
