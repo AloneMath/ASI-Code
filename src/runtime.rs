@@ -2160,7 +2160,7 @@ impl Runtime {
             .client
             .complete_streaming_dyn(&request, &mut |delta| streamed.push_str(delta));
         let text = match result {
-            Ok(r) if !streamed.trim().is_empty() => streamed,
+            Ok(_r) if !streamed.trim().is_empty() => streamed,
             Ok(r) if !r.text.trim().is_empty() => r.text,
             _ => return None,
         };

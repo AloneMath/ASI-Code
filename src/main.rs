@@ -2,6 +2,7 @@ mod app;
 mod agentd;
 mod audit;
 mod autoresearch;
+mod oasis_engine;
 mod bench;
 mod bench_tasks;
 mod config;
@@ -39,6 +40,8 @@ mod ui;
 mod voice;
 mod wiki;
 mod worktree;
+mod wormhole;
+
 
 use clap::{Parser, Subcommand, ValueEnum};
 use config::{
