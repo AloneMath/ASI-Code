@@ -4978,11 +4978,19 @@ mod tests {
     #[test]
     fn auto_compact_trigger_tracks_live_context_not_cumulative_tokens() {
         let mut rt = runtime_with_tool_history(10);
+        rt.messages[0] = ChatMessage::text("system", "test system prompt");
         rt.cumulative_input_tokens = 1_000_000;
         let threshold = 5_000;
         assert!(rt.auto_compact_recommendation(threshold).is_some());
-        rt.client = Box::new(MockProvider::with_streaming(vec![mock_summary("short summary")]));
-        rt.compact_with_summary(1);
+        rt.client = Box::new(MockProvider::with_streaming(vec![mock_summary(
+            "short summary",
+        )]));
+        let compact_result = rt.compact_with_summary(1);
+        assert!(
+            compact_result.contains("structured summary"),
+            "expected compaction to succeed: {}",
+            compact_result
+        );
         assert!(
             rt.auto_compact_recommendation(threshold).is_none(),
             "after compaction the live context is small; must not re-trigger (context={})",

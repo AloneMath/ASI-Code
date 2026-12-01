@@ -648,9 +648,18 @@ mod tests {
 
     #[test]
     fn normalize_path_lexical_cleans_curdir_and_parent_segments() {
-        let p = PathBuf::from(r"D:\test_code\.\templates\..\static\index.html");
+        #[cfg(windows)]
+        let (p, expected) = (
+            PathBuf::from(r"D:\test_code\.\templates\..\static\index.html"),
+            PathBuf::from(r"D:\test_code\static\index.html"),
+        );
+        #[cfg(not(windows))]
+        let (p, expected) = (
+            PathBuf::from("/test_code/./templates/../static/index.html"),
+            PathBuf::from("/test_code/static/index.html"),
+        );
         let got = normalize_path_lexical(&p);
-        assert_eq!(got, PathBuf::from(r"D:\test_code\static\index.html"));
+        assert_eq!(got, expected);
     }
 
     #[test]

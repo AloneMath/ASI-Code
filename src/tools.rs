@@ -1377,11 +1377,19 @@ fn should_auto_recover_windows_cache_dir(shell_command: &str, output: &str) -> O
         || lower_cmd.contains("mkdir ")
     {
         let path = windows_missing_path_error_path(output)?;
-        let candidate = Path::new(&path);
-        let target = if candidate.extension().is_some() {
-            candidate
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
+        let file_name = path.rsplit(|ch| ch == '\\' || ch == '/').next()?;
+        let target = if Path::new(file_name).extension().is_some() {
+            path.rfind(|ch| ch == '\\' || ch == '/')
+                .map(|separator| {
+                    let parent = &path[..separator];
+                    if parent.len() > 3 {
+                        parent
+                            .trim_end_matches(|ch| ch == '\\' || ch == '/')
+                            .to_string()
+                    } else {
+                        parent.to_string()
+                    }
+                })
                 .unwrap_or(path)
         } else {
             path
@@ -4854,7 +4862,7 @@ runpy.run_path(script, run_name="__bridge__")
 
     #[test]
     fn run_tool_bash_supports_command_key_value_shape() {
-        let result = run_tool("bash", r#"command="Write-Output KV_OK""#);
+        let result = run_tool("bash", r#"command="echo KV_OK""#);
         assert!(result.ok, "{}", result.output);
         assert!(result.output.contains("KV_OK"), "{}", result.output);
     }
