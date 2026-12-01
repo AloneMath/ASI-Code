@@ -51,7 +51,8 @@ if (-not (Test-Path -LiteralPath $AsiExe)) {
     exit 1
 }
 
-$resolvedHookConfigPath = if (-not [string]::IsNullOrWhiteSpace($HookConfigPath)) {
+$usesExampleHookConfig = [string]::IsNullOrWhiteSpace($HookConfigPath)
+$resolvedHookConfigPath = if (-not $usesExampleHookConfig) {
     $HookConfigPath
 } else {
     Join-Path $PSScriptRoot "hooks\hooks.config.example.json"
@@ -70,10 +71,41 @@ $oldHookConfigPath = $env:ASI_HOOK_CONFIG_PATH
 $oldHookJson = $env:ASI_HOOK_JSON
 $oldHookTimeout = $env:ASI_HOOK_TIMEOUT_SECS
 $oldHookPrefixes = $env:ASI_HOOK_BASH_ALLOW_PREFIXES
+$runtimeHookConfigPath = $resolvedHookConfigPath
+$tempPortableHookConfig = ""
 
 try {
+    if ($usesExampleHookConfig) {
+        $hookConfig = Get-Content -LiteralPath $resolvedHookConfigPath -Raw | ConvertFrom-Json
+        $hooksDirectory = Join-Path $PSScriptRoot "hooks"
+        foreach ($handler in $hookConfig.handlers) {
+            $scriptMatch = [regex]::Match($handler.script, '"([^"]+\.ps1)"\s*$')
+            if (-not $scriptMatch.Success) {
+                throw "hook config contains an unsupported script command: $($handler.script)"
+            }
+
+            $scriptName = [System.IO.Path]::GetFileName($scriptMatch.Groups[1].Value)
+            $scriptPath = Join-Path $hooksDirectory $scriptName
+            if (-not (Test-Path -LiteralPath $scriptPath)) {
+                throw "hook script not found: $scriptPath"
+            }
+            $handler.script = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`""
+        }
+
+        $tempPortableHookConfig = Join-Path ([System.IO.Path]::GetTempPath()) (
+            "asi_hook_matrix_config_{0}.json" -f [Guid]::NewGuid().ToString("N")
+        )
+        $configJson = $hookConfig | ConvertTo-Json -Depth 8
+        [System.IO.File]::WriteAllText(
+            $tempPortableHookConfig,
+            $configJson,
+            [System.Text.UTF8Encoding]::new($false)
+        )
+        $runtimeHookConfigPath = $tempPortableHookConfig
+    }
+
     $env:ASI_HOOKS_ENABLED = "1"
-    $env:ASI_HOOK_CONFIG_PATH = $resolvedHookConfigPath
+    $env:ASI_HOOK_CONFIG_PATH = $runtimeHookConfigPath
     $env:ASI_HOOK_JSON = "1"
     $env:ASI_HOOK_TIMEOUT_SECS = "10"
     $env:ASI_HOOK_BASH_ALLOW_PREFIXES = "cargo --version"
@@ -175,4 +207,7 @@ finally {
     if ($null -ne $oldHookJson) { $env:ASI_HOOK_JSON = $oldHookJson } else { Remove-Item Env:ASI_HOOK_JSON -ErrorAction SilentlyContinue }
     if ($null -ne $oldHookTimeout) { $env:ASI_HOOK_TIMEOUT_SECS = $oldHookTimeout } else { Remove-Item Env:ASI_HOOK_TIMEOUT_SECS -ErrorAction SilentlyContinue }
     if ($null -ne $oldHookPrefixes) { $env:ASI_HOOK_BASH_ALLOW_PREFIXES = $oldHookPrefixes } else { Remove-Item Env:ASI_HOOK_BASH_ALLOW_PREFIXES -ErrorAction SilentlyContinue }
+    if (-not [string]::IsNullOrWhiteSpace($tempPortableHookConfig) -and (Test-Path -LiteralPath $tempPortableHookConfig)) {
+        Remove-Item -LiteralPath $tempPortableHookConfig -Force -ErrorAction SilentlyContinue
+    }
 }
