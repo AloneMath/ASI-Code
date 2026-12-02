@@ -32,6 +32,7 @@ mod self_update;
 mod session;
 mod skills;
 mod skills_install;
+mod scientific;
 mod telemetry;
 mod todo;
 mod tokenizer;
@@ -243,6 +244,32 @@ enum Command {
         topic: String,
         #[arg(long, default_value_t = 3)]
         rounds: usize,
+    },
+    Science {
+        #[arg(long, value_enum, default_value_t = scientific::ResearchField::General)]
+        field: scientific::ResearchField,
+        #[arg(long)]
+        topic: String,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value_t = 16)]
+        agent_max_steps: usize,
+    },
+    Wormhole {
+        #[arg(long)]
+        question: String,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        agent_max_steps: usize,
     },
     Sessions {
         #[arg(long, default_value_t = 20)]
@@ -12470,6 +12497,16 @@ fn prepare_prompt_agent_input(
 ) -> Result<(String, bool, bool), String> {
     let trimmed = text.trim();
 
+    if trimmed == "/science" {
+        return Err("Usage in prompt text: /science <research task>".to_string());
+    }
+    if let Some(task) = trimmed.strip_prefix("/science\n") {
+        if task.trim().is_empty() {
+            return Err("Usage in prompt text: /science <research task>".to_string());
+        }
+        return Ok((task.to_string(), true, false));
+    }
+
     if trimmed.starts_with("/toolcall ") {
         return Ok((text.to_string(), false, false));
     }
@@ -17673,6 +17710,7 @@ mod prompt_and_validation_tests {
     };
     use crate::config::AppConfig;
     use crate::runtime::TurnResult;
+    use crate::scientific;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -18168,6 +18206,46 @@ mod prompt_and_validation_tests {
         assert!(!secure);
         assert!(prompt.contains("Code review task in the current local project."));
         assert!(prompt.contains("Output sections: Findings / Missing Tests / Open Questions / Summary."));
+    }
+
+    #[test]
+    fn science_prompt_mode_keeps_research_input_out_of_workspace_coding_prompt() {
+        let task = "Run a read-only scientific research task.\nResearch question: test question";
+        let (prompt, agent, secure) = prepare_prompt_agent_input(
+            &format!("/science\n{}", task),
+            false,
+            false,
+            PromptProfile::Standard,
+        )
+        .unwrap();
+
+        assert_eq!(prompt, task);
+        assert!(agent);
+        assert!(!secure);
+        assert!(!prompt.contains("Workspace snapshot:"));
+    }
+
+    #[test]
+    fn science_prompt_mode_rejects_an_empty_task() {
+        assert!(prepare_prompt_agent_input(
+            "/science\n ",
+            false,
+            false,
+            PromptProfile::Standard,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn scientific_research_prompt_blocks_file_mutation_tools() {
+        let task = scientific::build_research_prompt(
+            scientific::ResearchField::Mathematics,
+            "What is known about the Riemann hypothesis?",
+        )
+        .unwrap();
+        let constraints = derive_tool_execution_constraints(&task, false);
+
+        assert!(constraints.block_mutating_tools);
     }
 
     #[test]

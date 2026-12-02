@@ -39,6 +39,7 @@ This project is independent and is not affiliated with, endorsed by, or sponsore
 - Tool system: `bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`
 - Compact read display: `read_file` defaults to chunked ranges and UI shows a concise read summary instead of dumping full file content
 - Web tools: `web_search`, `web_fetch`
+- Scientific research modes: `science` for evidence-based cross-domain questions and `wormhole` for general-relativity-focused analysis; both request read-only research and block direct file-edit tools
 - Auto tool loop: parses assistant `/toolcall ...` lines and executes them (toggle with `/auto on|off`)
 - Work mode: `/work <task>` or `/code <task>` injects workspace snapshot and drives tool-first project editing
 - Intent-aware coding mode: non-command prompts that look like coding requests auto-enter workspace coding flow (simple greetings do not)
@@ -440,6 +441,8 @@ cargo run --offline -- wiki lint --root "D:\Code\my-wiki" --write-report
 cargo run --offline -- prompt "review this repo" --project "D:\Code\YourProject" --output-format text
 cargo run --offline -- prompt "review this repo" --output-format json
 cargo run --offline -- prompt "review this repo" --output-format jsonl
+cargo run --offline -- science --field mathematics --topic "What is known about the Riemann hypothesis?"
+cargo run --offline -- wormhole --question "What conditions are required for a traversable Morris-Thorne wormhole?"
 cargo run --offline -- repl --speed sprint
 cargo run --offline -- prompt "review this repo" --speed deep --output-format json
 cargo run --offline -- bench --provider deepseek --model deepseek-reasoner --project "<path\to\ASI-Code>" --suite core --agent-max-steps 8 --repeat 1 --out-dir bench_reports

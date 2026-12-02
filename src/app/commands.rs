@@ -488,7 +488,10 @@ pub(crate) fn dispatch(command: crate::Command) -> Result<(), String> {
                     speed,
                 );
                 let prompt_loop_input = if prompt_agent_enabled {
-                    prompt_text.clone()
+                    prompt_text
+                        .strip_prefix("/science\n")
+                        .unwrap_or(&prompt_text)
+                        .to_string()
                 } else {
                     let snapshot = crate::build_workspace_snapshot(&std::env::current_dir().map_err(|e| e.to_string())?);
                     if let Some((task, _json_only)) = crate::parse_review_task_json_only(&prompt_text)
@@ -817,6 +820,27 @@ pub(crate) fn dispatch(command: crate::Command) -> Result<(), String> {
             println!("saved={}", out.display());
             Ok(())
         }
+        crate::Command::Science {
+            field,
+            topic,
+            provider,
+            model,
+            project,
+            agent_max_steps,
+        } => {
+            let prompt = crate::scientific::build_research_prompt(field, &topic)?;
+            dispatch_domain_research_prompt(prompt, provider, model, project, agent_max_steps)
+        }
+        crate::Command::Wormhole {
+            question,
+            provider,
+            model,
+            project,
+            agent_max_steps,
+        } => {
+            let prompt = crate::wormhole::build_research_prompt(&question)?;
+            dispatch_domain_research_prompt(prompt, provider, model, project, agent_max_steps)
+        }
         crate::Command::Sessions {
             limit,
             agent_enabled,
@@ -881,6 +905,35 @@ pub(crate) fn dispatch(command: crate::Command) -> Result<(), String> {
         crate::Command::Daemon { action } => crate::handle_daemon_command(action),
         crate::Command::Job { action } => crate::handle_job_command(action),
     }
+}
+
+fn dispatch_domain_research_prompt(
+    prompt: String,
+    provider: Option<String>,
+    model: Option<String>,
+    project: Option<String>,
+    agent_max_steps: usize,
+) -> Result<(), String> {
+    if crate::config::AppConfig::load().is_feature_disabled("research") {
+        return Err("research is disabled by feature killswitch".to_string());
+    }
+
+    dispatch(crate::Command::Prompt {
+        text: Some(format!("/science\n{}", prompt)),
+        stdin: false,
+        text_file: None,
+        provider,
+        model,
+        permission_mode: None,
+        project,
+        agent: false,
+        secure: false,
+        agent_max_steps,
+        profile: crate::PromptProfile::Standard,
+        speed: None,
+        output_format: crate::OutputFormat::Text,
+        prompt_auto_tools: Some("on".to_string()),
+    })
 }
 
 fn enrich_review_json_only_output(
