@@ -26,6 +26,21 @@ Installer behavior:
 
 ## 2) Install from Source Repo (PowerShell Script)
 
+Building from source requires the Rust MSVC toolchain and Visual Studio Build Tools
+with the **Desktop development with C++** workload, **MSVC v143 x64/x86 build tools**,
+and a Windows 10/11 SDK. If a build reports that `vcruntime.h` is missing, use Visual
+Studio Installer → **Modify** → select these components. If you run Cargo directly
+from a regular PowerShell terminal, initialize the compiler environment first:
+
+```powershell
+. .\scripts\windows\initialize_msvc_environment.ps1
+Initialize-MsvcEnvironment
+cargo build --release
+```
+
+The source installer and package scripts initialize this environment automatically
+when they build the binary.
+
 From `<path\to\ASI-Code>`:
 
 ```powershell

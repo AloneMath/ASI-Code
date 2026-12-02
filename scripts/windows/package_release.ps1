@@ -72,6 +72,9 @@ if (-not $SkipBuild) {
         throw "cargo not found. Install Rust from https://rustup.rs"
     }
 
+    . (Join-Path $PSScriptRoot "initialize_msvc_environment.ps1")
+    Initialize-MsvcEnvironment
+
     $args = @("build", "--release")
     if ($Offline) {
         $args += "--offline"

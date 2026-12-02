@@ -146,6 +146,9 @@ if ([string]::IsNullOrWhiteSpace($SourceExe)) {
             throw "cargo not found. Install Rust from https://rustup.rs or provide -SourceExe."
         }
 
+        . (Join-Path $PSScriptRoot "initialize_msvc_environment.ps1")
+        Initialize-MsvcEnvironment
+
         Push-Location $repoRoot
         try {
             Write-Host "Building release binary..."

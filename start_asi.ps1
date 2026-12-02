@@ -68,6 +68,8 @@ function Read-OptionalSecretPlaintext {
 }
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $scriptDir
+. (Join-Path $scriptDir "scripts\windows\initialize_msvc_environment.ps1")
+Initialize-MsvcEnvironment
 
 if (-not (Test-Path (Join-Path $scriptDir "Cargo.toml"))) {
     Write-Error "Cargo.toml not found in $scriptDir"

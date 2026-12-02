@@ -5,8 +5,16 @@ Thanks for contributing to ASI Code.
 ## Development Setup
 
 1. Install Rust stable toolchain.
-2. Clone the repository.
-3. Build and run checks:
+2. On Windows, install Visual Studio Build Tools with the **Desktop development with C++** workload, **MSVC v143 x64/x86 build tools**, and a Windows SDK.
+3. Clone the repository.
+4. On Windows PowerShell, initialize the MSVC environment before running Cargo commands:
+
+```powershell
+. .\scripts\windows\initialize_msvc_environment.ps1
+Initialize-MsvcEnvironment
+```
+
+5. Build and run checks:
 
 ```powershell
 cargo check --release
