@@ -22,15 +22,50 @@ function Initialize-MsvcEnvironment {
         throw "Visual Studio Installer's vswhere.exe was not found. Install Visual Studio Build Tools with the 'Desktop development with C++' workload and a Windows SDK."
     }
 
-    $installPathOutput = & $vsWhere -latest -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if ($LASTEXITCODE -ne 0) {
-        throw "vswhere failed to locate Visual Studio (exit code $LASTEXITCODE)."
+    $explicitInstallPath = $env:ASI_VS_INSTALLATION_PATH
+    if (-not [string]::IsNullOrWhiteSpace($explicitInstallPath)) {
+        $installPaths = @((Resolve-Path -LiteralPath $explicitInstallPath -ErrorAction Stop).Path)
+    } else {
+        $installPathOutput = & $vsWhere -all -products "*" -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "vswhere failed to locate Visual Studio (exit code $LASTEXITCODE)."
+        }
+        $installPaths = @($installPathOutput | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
-    $installPath = [string]($installPathOutput | Select-Object -First 1)
-    $installPath = $installPath.Trim()
-    if ([string]::IsNullOrWhiteSpace($installPath)) {
-        throw "No Visual Studio installation with the x64 C++ build tools was found. Install the 'Desktop development with C++' workload and a Windows SDK."
+
+    $toolsets = @(
+        foreach ($candidateInstall in $installPaths) {
+            $msvcRoot = Join-Path $candidateInstall "VC\Tools\MSVC"
+            if (Test-Path -LiteralPath $msvcRoot) {
+                foreach ($toolset in (Get-ChildItem -LiteralPath $msvcRoot -Directory -ErrorAction SilentlyContinue)) {
+                    $includePath = Join-Path $toolset.FullName "include"
+                    $headerPath = Join-Path $includePath "vcruntime.h"
+                    if (Test-Path -LiteralPath $headerPath) {
+                        [PSCustomObject]@{
+                            InstallPath = $candidateInstall
+                            ToolsetPath = $toolset.FullName
+                            IncludePath = $includePath
+                            Version = $toolset.Name
+                        }
+                    }
+                }
+            }
+        }
+    )
+    $selectedToolset = $toolsets |
+        Sort-Object { [version]$_.Version } -Descending |
+        Select-Object -First 1
+    if ($null -eq $selectedToolset) {
+        $searchedPaths = @(
+            foreach ($candidateInstall in $installPaths) {
+                Join-Path $candidateInstall "VC\Tools\MSVC"
+            }
+        ) -join "; "
+        throw "The MSVC C++ headers are not installed (vcruntime.h was not found). Checked: $searchedPaths. In Visual Studio Installer, modify the selected installation and install 'MSVC v143 - VS 2022 C++ x64/x86 build tools' plus a Windows SDK."
     }
+
+    $installPath = $selectedToolset.InstallPath
+    $msvcIncludePath = $selectedToolset.IncludePath
 
     $vsDevCmd = Join-Path $installPath "Common7\Tools\VsDevCmd.bat"
     if (-not (Test-Path -LiteralPath $vsDevCmd)) {
@@ -56,12 +91,13 @@ function Initialize-MsvcEnvironment {
         throw "VsDevCmd completed without setting INCLUDE and LIB; repair the Visual Studio C++ Build Tools installation."
     }
 
-    $hasMsvcHeaders = $env:INCLUDE -split ';' |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'vcruntime.h') } |
-        Select-Object -First 1
-    if ([string]::IsNullOrWhiteSpace($hasMsvcHeaders)) {
-        throw "The MSVC C++ headers are missing (vcruntime.h was not found in INCLUDE). Open Visual Studio Installer, modify Build Tools, and install the 'Desktop development with C++' workload, including MSVC v143 x64/x86 build tools and a Windows SDK."
+    $includeEntries = @($env:INCLUDE -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if (-not ($includeEntries | Where-Object { $_.TrimEnd('\') -ieq $msvcIncludePath.TrimEnd('\') })) {
+        $env:INCLUDE = (@($msvcIncludePath) + $includeEntries) -join ';'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $msvcIncludePath 'vcruntime.h'))) {
+        throw "The MSVC C++ headers are missing from $msvcIncludePath. In Visual Studio Installer, modify this installation and install 'MSVC v143 - VS 2022 C++ x64/x86 build tools' plus a Windows SDK."
     }
 
-    Write-Host "Initialized x64 MSVC build environment from $installPath"
+    Write-Host "Initialized x64 MSVC build environment from $installPath (toolset $($selectedToolset.Version))"
 }
