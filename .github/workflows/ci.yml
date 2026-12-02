@@ -90,7 +90,11 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
         run: |
-          $provider = if (-not [string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) { "deepseek" } elseif (-not [string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) { "openai" } else { "deepseek" }
+          if ([string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY) -and [string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) {
+            Write-Host "Skipping provider-backed machine-readable report: no OpenAI or DeepSeek API key is configured."
+            exit 0
+          }
+          $provider = if (-not [string]::IsNullOrWhiteSpace($env:DEEPSEEK_API_KEY)) { "deepseek" } else { "openai" }
           $openaiModel = if ([string]::IsNullOrWhiteSpace($env:OPENAI_MODEL)) { "gpt-5.3-codex" } else { $env:OPENAI_MODEL }
           $deepseekModel = if ([string]::IsNullOrWhiteSpace($env:DEEPSEEK_MODEL)) { "deepseek-reasoner" } else { $env:DEEPSEEK_MODEL }
           ./scripts/windows/ci_machine_json.ps1 `
