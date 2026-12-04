@@ -14374,11 +14374,36 @@ fn is_coding_intent(input: &str) -> bool {
             return false;
         }
     }
-    if compact_len >= 6 && contains_cjk_script(trimmed) {
-        return true;
+    let s = trimmed.to_lowercase();
+    if contains_cjk_script(trimmed) {
+        let coding_hints = [
+            "fix",
+            "modify",
+            "Change it a little",
+            "implement",
+            "add",
+            "add (new)",
+            "write",
+            "create",
+            "refactor",
+            "debug",
+            "compile",
+            "build",
+            "run code",
+            "run tests",
+            "check code",
+            "view code",
+            "analyze code",
+            "code",
+            "script",
+            "repository",
+            "project files",
+        ];
+        if coding_hints.iter().any(|hint| trimmed.contains(hint)) {
+            return true;
+        }
     }
 
-    let s = trimmed.to_lowercase();
     if matches!(
         s.as_str(),
         "hi"
@@ -22221,7 +22246,23 @@ mod prompt_and_validation_tests {
         assert!(!should_enable_auto_tooling_for_turn("thanks", false));
         assert!(!should_enable_auto_tooling_for_turn("yo", false));
         assert!(!should_enable_auto_tooling_for_turn("ok", false));
+        assert!(!should_enable_auto_tooling_for_turn(
+            "Let's study the Riemann Hypothesis problem.",
+            false
+        ));
+        assert!(!should_enable_auto_tooling_for_turn(
+            "Please explain the mathematical background of the Riemann Hypothesis.",
+            false
+        ));
         assert!(should_enable_auto_tooling_for_turn("fix this bug", false));
+        assert!(should_enable_auto_tooling_for_turn(
+            "Help me fix this Rust compilation error",
+            false
+        ));
+        assert!(should_enable_auto_tooling_for_turn(
+            "Please implement this feature in the project",
+            false
+        ));
         assert!(should_enable_auto_tooling_for_turn(
             "please fix the code",
             false
