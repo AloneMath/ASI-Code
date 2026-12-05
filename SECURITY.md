@@ -12,7 +12,7 @@
 Please report vulnerabilities privately.
 
 - Preferred: GitHub Security Advisories (private report)
-- Fallback: security@asi-code.local (replace with your real mailbox)
+- Fallback: nuliyue@outlook.com
 
 Please include:
 
