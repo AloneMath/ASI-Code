@@ -152,9 +152,12 @@ mod tests {
 
     #[test]
     fn support_modes_parse_and_set_distinct_guidance() {
-        assert_eq!(SupportMode::parse("倾听"), Some(SupportMode::Listen));
+        assert_eq!(SupportMode::parse("listen"), Some(SupportMode::Listen));
+        assert_eq!(SupportMode::parse("sort out"), Some(SupportMode::Reflect));
+        assert_eq!(SupportMode::parse("next-step"), Some(SupportMode::Plan));
         assert_eq!(SupportMode::parse("reflect"), Some(SupportMode::Reflect));
         assert_eq!(SupportMode::parse("plan"), Some(SupportMode::Plan));
+        assert_eq!(SupportMode::parse("LISTEN"), Some(SupportMode::Listen));
         assert!(SupportMode::parse("unknown").is_none());
         assert_ne!(SupportMode::Listen.guidance(), SupportMode::Plan.guidance());
     }
