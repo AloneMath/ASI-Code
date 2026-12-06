@@ -73,6 +73,7 @@ This project is independent and is not affiliated with, endorsed by, or sponsore
 - Compact read display: `read_file` defaults to chunked ranges and UI shows a concise read summary instead of dumping full file content
 - Web tools: `web_search`, `web_fetch`
 - Scientific research modes: `science` for evidence-based cross-domain questions and `wormhole` for general-relativity-focused analysis; both request read-only research and block direct file-edit tools
+- Opt-in `support` conversation mode for listening, reflection, and small next steps; it does not load project context, use tools, or save a local transcript
 - Auto tool loop: parses assistant `/toolcall ...` lines and executes them (toggle with `/auto on|off`)
 - Work mode: `/work <task>` or `/code <task>` injects workspace snapshot and drives tool-first project editing
 - Intent-aware coding mode: non-command prompts that look like coding requests auto-enter workspace coding flow (simple greetings do not)
@@ -103,6 +104,18 @@ This project is independent and is not affiliated with, endorsed by, or sponsore
 - Context auto-compaction: triggers automatically before each turn when cumulative input tokens cross `ASI_AUTO_COMPACT_INPUT_TOKENS` (default `120000`) OR live turn count crosses `ASI_AUTO_COMPACT_TURN_RATIO * max_turns` (default `0.80`), so long sessions never silently dead-end on `max_turns_reached`
 - Test feedback loop (opt-in via `ASI_AUTO_TEST=1`): after every code-changing iteration the auto-tool-loop runs the project's test command (`cargo test` for Rust, `pytest` for Python with a pytest config marker, `npm test` for Node with a `scripts.test`) and on failure injects the trace as a synthetic user message so the model fixes the cause — capped at `ASI_AUTO_TEST_MAX_ATTEMPTS` consecutive self-heal rounds (default 3)
 - Auto-loop journal + resume (default ON, throttled to one save per `ASI_AUTO_JOURNAL_INTERVAL_SECS`, default 30s): every auto-tool-loop iteration writes a checkpoint with `messages` + `changed_files` + `change_events` + the original task input; if the prior session crashed mid-loop, REPL startup detects `loop_running=true` and prompts `Resume? [Y/n]`. Manual trigger: `/checkpoint resume`. Disable with `ASI_AUTO_JOURNAL=0`
+
+## Optional Support Conversation
+
+Start a separate, opt-in conversation with:
+
+```powershell
+cargo run --release -- support --provider lmstudio --model openai/gpt-oss-20b
+```
+
+This mode sends only its support prompt and conversation to the selected model; it does not load project context, expose agent tools, or save a local conversation transcript. Messages are still sent to the selected provider, whose data handling is governed by that provider's policies. Avoid sharing identifying or highly sensitive details; choose a local model if you prefer not to send the conversation to a hosted provider.
+
+Use `/mode listen`, `/mode reflect`, or `/mode plan` to choose the style, `/clear` to clear context for subsequent replies, and `/exit` to leave. This is general AI support, not therapy, diagnosis, medical advice, or emergency care. If someone may be in immediate danger, contact local emergency services and a trusted person.
 
 ## What's New in 2.0 (Preview)
 
@@ -476,6 +489,7 @@ cargo run --offline -- prompt "review this repo" --output-format json
 cargo run --offline -- prompt "review this repo" --output-format jsonl
 cargo run --offline -- science --field mathematics --topic "What is known about the Riemann hypothesis?"
 cargo run --offline -- wormhole --question "What conditions are required for a traversable Morris-Thorne wormhole?"
+cargo run --offline -- support --provider ollama --model qwen3-coder
 cargo run --offline -- repl --speed sprint
 cargo run --offline -- prompt "review this repo" --speed deep --output-format json
 cargo run --offline -- bench --provider deepseek --model deepseek-reasoner --project "<path\to\ASI-Code>" --suite core --agent-max-steps 8 --repeat 1 --out-dir bench_reports

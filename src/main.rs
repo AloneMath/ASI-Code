@@ -32,6 +32,7 @@ mod self_update;
 mod session;
 mod skills;
 mod skills_install;
+mod support;
 mod scientific;
 mod telemetry;
 mod todo;
@@ -270,6 +271,12 @@ enum Command {
         project: Option<String>,
         #[arg(long, default_value_t = 20)]
         agent_max_steps: usize,
+    },
+    Support {
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
     },
     Sessions {
         #[arg(long, default_value_t = 20)]

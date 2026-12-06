@@ -841,6 +841,7 @@ pub(crate) fn dispatch(command: crate::Command) -> Result<(), String> {
             let prompt = crate::wormhole::build_research_prompt(&question)?;
             dispatch_domain_research_prompt(prompt, provider, model, project, agent_max_steps)
         }
+        crate::Command::Support { provider, model } => crate::support::run(provider, model),
         crate::Command::Sessions {
             limit,
             agent_enabled,
