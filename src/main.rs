@@ -1518,6 +1518,15 @@ pub(crate) fn resolve_cfg(
     if let Some(pm) = permission_mode {
         cfg.permission_mode = pm;
     }
+    if crate::config::is_local_open_source_provider(&cfg.provider) {
+        let workspace_opt_in = std::env::var("ASI_LOCAL_ALLOW_WORKSPACE_WRITE")
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on" | "yes"))
+            .unwrap_or(false);
+        if !workspace_opt_in {
+            cfg.permission_mode = "read-only".to_string();
+        }
+    }
     cfg.permission_mode = normalize_permission_mode(&cfg.permission_mode);
     cfg.auto_review_mode = normalize_auto_review_mode(&cfg.auto_review_mode);
     cfg.auto_review_severity_threshold =
@@ -1613,28 +1622,37 @@ fn render_api_page(cfg: &AppConfig) {
 
 fn run_default_terminal_app() -> Result<(), String> {
     println!("ASI Code Terminal App");
-    println!("Mode: repl --provider <openai|deepseek|claude> --project <path> --no-setup");
+    println!("Mode: repl --provider <openai|deepseek|claude|ollama|lmstudio|openai-compatible|vllm|tgi> --project <path> --no-setup");
     println!();
 
     println!("Select provider:");
     println!("1) OpenAI");
     println!("2) DeepSeek");
     println!("3) Claude");
+    println!("4) Ollama (local, read-only by default)");
+    println!("5) LM Studio (local, read-only by default)");
+    println!("6) OpenAI-compatible (loopback or explicit HTTPS)");
+    println!("7) vLLM (local, read-only by default)");
+    println!("8) TGI (local, read-only by default)");
 
     let provider_input = prompt_input("Provider [1-3|name, Enter deepseek]")?;
     let selected_provider = provider_from_choice(&provider_input, "deepseek");
 
-    let key_env = provider_api_key_env(&selected_provider);
-    let has_key = std::env::var(key_env)
-        .ok()
-        .map(|v| !v.trim().is_empty())
-        .unwrap_or(false);
-    println!("{}: {}", key_env, if has_key { "set" } else { "not set" });
+    if crate::config::is_local_open_source_provider(&selected_provider) {
+        println!("Local open-source provider: API key not required; permission mode forced to read-only.");
+    } else {
+        let key_env = provider_api_key_env(&selected_provider);
+        let has_key = std::env::var(key_env)
+            .ok()
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+        println!("{}: {}", key_env, if has_key { "set" } else { "not set" });
 
-    let key_input =
-        prompt_secret_input(&format!("Input {} (optional, Enter keep current)", key_env))?;
-    if !key_input.trim().is_empty() {
-        apply_session_api_key(&selected_provider, key_input.trim());
+        let key_input =
+            prompt_secret_input(&format!("Input {} (optional, Enter keep current)", key_env))?;
+        if !key_input.trim().is_empty() {
+            apply_session_api_key(&selected_provider, key_input.trim());
+        }
     }
 
     let default_project = if Path::new("D:\\Code").exists() {
@@ -5007,6 +5025,11 @@ fn provider_from_choice(raw: &str, current: &str) -> String {
         "1" | "openai" => "openai".to_string(),
         "2" | "deepseek" => "deepseek".to_string(),
         "3" | "claude" | "claude-code" | "claude code" => "claude".to_string(),
+        "4" | "ollama" => "ollama".to_string(),
+        "5" | "lmstudio" | "lm-studio" | "lm studio" => "lmstudio".to_string(),
+        "6" | "openai-compatible" | "openai_compatible" => "openai-compatible".to_string(),
+        "7" | "vllm" => "vllm".to_string(),
+        "8" | "tgi" => "tgi".to_string(),
         _ => current,
     }
 }
@@ -5016,6 +5039,10 @@ fn apply_session_api_key(provider: &str, key: &str) {
         "openai" => std::env::set_var("OPENAI_API_KEY", key),
         "deepseek" => std::env::set_var("DEEPSEEK_API_KEY", key),
         "claude" => std::env::set_var("ANTHROPIC_API_KEY", key),
+        "openai-compatible" => std::env::set_var("ASI_OPENAI_COMPAT_API_KEY", key),
+        "ollama" | "lmstudio" | "vllm" | "tgi" => {
+            std::env::set_var("ASI_LOCAL_API_KEY", key)
+        }
         _ => {}
     }
 }
@@ -5046,6 +5073,8 @@ fn provider_api_key_env(provider: &str) -> &'static str {
     match provider {
         "deepseek" => "DEEPSEEK_API_KEY",
         "claude" => "ANTHROPIC_API_KEY",
+        "openai-compatible" => "ASI_OPENAI_COMPAT_API_KEY",
+        "ollama" | "lmstudio" | "vllm" | "tgi" => "ASI_LOCAL_API_KEY",
         _ => "OPENAI_API_KEY",
     }
 }
@@ -5071,11 +5100,15 @@ fn run_startup_provider_wizard(
         cfg.model = resolve_model_alias(default_model(&cfg.provider));
     }
 
-    println!("API key is optional. Leave blank to keep env/current key.");
-    let key_env = provider_api_key_env(&cfg.provider);
-    let api_key = prompt_secret_input(&format!("Enter {} (optional)", key_env))?;
-    if !api_key.is_empty() {
-        handle_api_key_input(cfg, &api_key)?;
+    if crate::config::is_local_open_source_provider(&cfg.provider) {
+        println!("Local open-source provider: API key optional and permission mode forced to read-only.");
+    } else {
+        println!("API key is optional. Leave blank to keep env/current key.");
+        let key_env = provider_api_key_env(&cfg.provider);
+        let api_key = prompt_secret_input(&format!("Enter {} (optional)", key_env))?;
+        if !api_key.is_empty() {
+            handle_api_key_input(cfg, &api_key)?;
+        }
     }
 
     let model_input = prompt_input(&format!(
@@ -5135,10 +5168,14 @@ fn run_setup_wizard(cfg: &mut AppConfig, rt: &mut Runtime, _ui: &mut Ui) -> Resu
         cfg.model = resolve_model_alias(default_model(&cfg.provider));
     }
 
-    let key_env = provider_api_key_env(&cfg.provider);
-    let api_key = prompt_secret_input(&format!("Enter {} (optional)", key_env))?;
-    if !api_key.is_empty() {
-        handle_api_key_input(cfg, &api_key)?;
+    if crate::config::is_local_open_source_provider(&cfg.provider) {
+        println!("Local open-source provider: API key optional and permission mode forced to read-only.");
+    } else {
+        let key_env = provider_api_key_env(&cfg.provider);
+        let api_key = prompt_secret_input(&format!("Enter {} (optional)", key_env))?;
+        if !api_key.is_empty() {
+            handle_api_key_input(cfg, &api_key)?;
+        }
     }
     println!("Press Enter to save the current item and continue.");
 

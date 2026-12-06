@@ -202,6 +202,81 @@ fn ensure_success_response(label: &str, response: Response) -> Result<Response, 
     }
 }
 
+pub fn is_local_open_source_provider(provider: &str) -> bool {
+matches!(
+    normalize_provider_name(provider).as_str(),
+    "ollama" | "lmstudio" | "openai-compatible" | "vllm" | "tgi"
+)
+}
+
+fn validate_openai_compatible_endpoint(provider: &str, base: &str) -> Result<(), String> {
+let parsed = reqwest::Url::parse(base)
+    .map_err(|e| format!("Invalid OpenAI-compatible base URL: {}", e))?;
+if parsed.username().len() != 0
+    || parsed.password().is_some()
+    || parsed.fragment().is_some()
+    || parsed.query().is_some()
+{
+    return Err(
+        "OpenAI-compatible base URL must not contain credentials, query strings, or fragments"
+            .to_string(),
+    );
+}
+
+let host = parsed
+    .host_str()
+    .ok_or_else(|| "OpenAI-compatible base URL must include a host".to_string())?;
+let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1")
+    || host.starts_with("127.");
+
+if is_local_open_source_provider(provider) && loopback {
+    if parsed.scheme() == "http" || parsed.scheme() == "https" {
+        return Ok(());
+    }
+    return Err("Local open-source endpoints must use http or https".to_string());
+}
+
+if is_local_open_source_provider(provider) {
+    let remote_allowed = matches!(
+        env::var("ASI_ALLOW_REMOTE_OPENAI_COMPAT")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "on" | "yes"
+    );
+    if !remote_allowed {
+        return Err(format!(
+            "Remote endpoint '{}' blocked for open-source provider {}. Use a loopback endpoint or set ASI_ALLOW_REMOTE_OPENAI_COMPAT=1 for an explicit HTTPS-only opt-in.",
+            host,
+            normalize_provider_name(provider)
+        ));
+    }
+    if parsed.scheme() != "https" {
+        return Err(
+            "Remote open-source endpoints require HTTPS (ASI_ALLOW_REMOTE_OPENAI_COMPAT opt-in)"
+                .to_string(),
+        );
+    }
+    return Ok(());
+}
+
+Ok(())
+}
+
+fn resolve_openai_compatible_key(provider: &str, key_env: &str) -> Result<String, String> {
+    if let Ok(key) = env::var(key_env) {
+        if !key.trim().is_empty() {
+            return Ok(key);
+        }
+    }
+    if is_local_open_source_provider(provider) {
+        Ok("asi-local-no-auth".to_string())
+    } else {
+        Err(format!("Missing {}", key_env))
+    }
+}
+
 fn configured_max_tokens(provider: &str, model: &str) -> u64 {
     let key = match provider {
         "deepseek" => "ASI_MAX_TOKENS_DEEPSEEK",
@@ -1188,6 +1263,46 @@ impl ProviderClient {
                 "DeepSeek",
                 &mut on_delta,
             ),
+            "ollama" => self.openai_compat_streaming(
+                messages,
+                "ASI_LOCAL_API_KEY",
+                "OLLAMA_BASE_URL",
+                "http://127.0.0.1:11434/v1",
+                "Ollama",
+                &mut on_delta,
+            ),
+            "lmstudio" => self.openai_compat_streaming(
+                messages,
+                "ASI_LOCAL_API_KEY",
+                "LMSTUDIO_BASE_URL",
+                "http://127.0.0.1:1234/v1",
+                "LM Studio",
+                &mut on_delta,
+            ),
+            "openai-compatible" => self.openai_compat_streaming(
+                messages,
+                "ASI_OPENAI_COMPAT_API_KEY",
+                "ASI_OPENAI_COMPAT_BASE_URL",
+                "http://127.0.0.1:11434/v1",
+                "OpenAI-compatible",
+                &mut on_delta,
+            ),
+            "vllm" => self.openai_compat_streaming(
+                messages,
+                "ASI_LOCAL_API_KEY",
+                "VLLM_BASE_URL",
+                "http://127.0.0.1:8000/v1",
+                "vLLM",
+                &mut on_delta,
+            ),
+            "tgi" => self.openai_compat_streaming(
+                messages,
+                "ASI_LOCAL_API_KEY",
+                "TGI_BASE_URL",
+                "http://127.0.0.1:8080/v1",
+                "TGI",
+                &mut on_delta,
+            ),
             _ => self.openai_compat_streaming(
                 messages,
                 "OPENAI_API_KEY",
@@ -1221,6 +1336,51 @@ impl ProviderClient {
                 "DeepSeek",
                 on_delta,
             ),
+            "ollama" => self.openai_with_tools(
+                messages,
+                tool_results,
+                "ASI_LOCAL_API_KEY",
+                "OLLAMA_BASE_URL",
+                "http://127.0.0.1:11434/v1",
+                "Ollama",
+                on_delta,
+            ),
+            "lmstudio" => self.openai_with_tools(
+                messages,
+                tool_results,
+                "ASI_LOCAL_API_KEY",
+                "LMSTUDIO_BASE_URL",
+                "http://127.0.0.1:1234/v1",
+                "LM Studio",
+                on_delta,
+            ),
+            "openai-compatible" => self.openai_with_tools(
+                messages,
+                tool_results,
+                "ASI_OPENAI_COMPAT_API_KEY",
+                "ASI_OPENAI_COMPAT_BASE_URL",
+                "http://127.0.0.1:11434/v1",
+                "OpenAI-compatible",
+                on_delta,
+            ),
+            "vllm" => self.openai_with_tools(
+                messages,
+                tool_results,
+                "ASI_LOCAL_API_KEY",
+                "VLLM_BASE_URL",
+                "http://127.0.0.1:8000/v1",
+                "vLLM",
+                on_delta,
+            ),
+            "tgi" => self.openai_with_tools(
+                messages,
+                tool_results,
+                "ASI_LOCAL_API_KEY",
+                "TGI_BASE_URL",
+                "http://127.0.0.1:8080/v1",
+                "TGI",
+                on_delta,
+            ),
             _ => self.openai_with_tools(
                 messages,
                 tool_results,
@@ -1248,8 +1408,9 @@ impl ProviderClient {
     where
         F: FnMut(&str),
     {
-        let key = env::var(key_env).map_err(|_| format!("Missing {}", key_env))?;
+        let key = resolve_openai_compatible_key(&self.provider, key_env)?;
         let base = env::var(url_env).unwrap_or_else(|_| default_url.to_string());
+        validate_openai_compatible_endpoint(&self.provider, &base)?;
 
         // Build messages array, replaying native tool-calling protocol from
         // history: assistant messages keep their tool_calls array, and tool
@@ -1786,8 +1947,9 @@ impl ProviderClient {
         default_url: &str,
         label: &str,
     ) -> Result<StreamingResult, String> {
-        let key = env::var(key_env).map_err(|_| format!("Missing {}", key_env))?;
+        let key = resolve_openai_compatible_key(&self.provider, key_env)?;
         let base = env::var(url_env).unwrap_or_else(|_| default_url.to_string());
+        validate_openai_compatible_endpoint(&self.provider, &base)?;
         let mut payload = json!({
             "model": self.model,
             "messages": messages,
@@ -1861,8 +2023,9 @@ impl ProviderClient {
     where
         F: FnMut(&str),
     {
-        let key = env::var(key_env).map_err(|_| format!("Missing {}", key_env))?;
+        let key = resolve_openai_compatible_key(&self.provider, key_env)?;
         let base = env::var(url_env).unwrap_or_else(|_| default_url.to_string());
+        validate_openai_compatible_endpoint(&self.provider, &base)?;
         let mut payload = json!({
             "model": self.model,
             "messages": messages,
@@ -2182,7 +2345,7 @@ mod tests {
         append_tool_call_value, apply_openai_model_parameters, build_openai_api_messages,
         flip_openai_parameter_variant, parse_openai_json_response, tool_arguments_string,
         tool_call_to_legacy_args, uses_modern_openai_parameters, ChatMessage, ToolCallFunction,
-        ToolCallSpec,
+        ToolCallSpec, validate_openai_compatible_endpoint,
     };
     use serde_json::Value;
 
@@ -2193,6 +2356,32 @@ mod tests {
         let expected_json: Value =
             serde_json::from_str(args).expect("test input should be valid JSON");
         assert_eq!(actual_json, expected_json);
+    }
+
+    #[test]
+    fn local_open_source_endpoint_requires_loopback_by_default() {
+        assert!(validate_openai_compatible_endpoint(
+            "ollama",
+            "http://127.0.0.1:11434/v1"
+        )
+        .is_ok());
+        assert!(validate_openai_compatible_endpoint(
+            "lmstudio",
+            "http://localhost:1234/v1"
+        )
+        .is_ok());
+
+        let previous = std::env::var("ASI_ALLOW_REMOTE_OPENAI_COMPAT").ok();
+        std::env::remove_var("ASI_ALLOW_REMOTE_OPENAI_COMPAT");
+        assert!(validate_openai_compatible_endpoint(
+            "vllm",
+            "https://models.example.internal/v1"
+        )
+        .is_err());
+        match previous {
+            Some(value) => std::env::set_var("ASI_ALLOW_REMOTE_OPENAI_COMPAT", value),
+            None => std::env::remove_var("ASI_ALLOW_REMOTE_OPENAI_COMPAT"),
+        }
     }
 
     #[test]

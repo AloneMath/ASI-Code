@@ -419,6 +419,19 @@ impl Runtime {
     }
 
     pub fn new(provider: String, model: String, permission_mode: String, max_turns: usize) -> Self {
+        let permission_mode = if crate::config::is_local_open_source_provider(&provider) {
+            let workspace_opt_in = std::env::var("ASI_LOCAL_ALLOW_WORKSPACE_WRITE")
+                .ok()
+                .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on" | "yes"))
+                .unwrap_or(false);
+            if workspace_opt_in {
+                permission_mode
+            } else {
+                "read-only".to_string()
+            }
+        } else {
+            permission_mode
+        };
         let client: Box<dyn ChatProvider> =
             Box::new(ProviderClient::new(provider.clone(), model.clone()));
         let native = Self::default_native_tool_calling(&provider, &model);

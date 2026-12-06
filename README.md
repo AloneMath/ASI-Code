@@ -23,7 +23,40 @@ cargo run --release -- repl --provider openai --model <openai-model> --project D
 # Claude
 $env:ANTHROPIC_API_KEY = "sk-ant-..."
 cargo run --release -- repl --provider claude --model <claude-model> --project D:\your-project --no-setup
+
+# Local open-source model (read-only by default)
+ollama serve
+cargo run --release -- repl --provider ollama --model qwen3-coder --project D:\your-project --no-setup
+
+# LM Studio local OpenAI-compatible server
+cargo run --release -- repl --provider lmstudio --model local-model --project D:\your-project --no-setup
 ```
+
+### Open-source provider safety defaults
+
+Supported providers:
+
+- `ollama`
+- `lmstudio`
+- `openai-compatible`
+- `vllm`
+- `tgi`
+
+Local providers default to `read-only` permission mode and native tool calling is disabled.
+API keys are not required by the Ollama, LM Studio, vLLM, or TGI providers.
+
+Supported endpoint overrides:
+
+- `OLLAMA_BASE_URL`
+- `LMSTUDIO_BASE_URL`
+- `ASI_OPENAI_COMPAT_BASE_URL`
+- `VLLM_BASE_URL`
+- `TGI_BASE_URL`
+
+Loopback HTTP endpoints are allowed. Remote endpoints are blocked unless
+`ASI_ALLOW_REMOTE_OPENAI_COMPAT=1` is explicitly set, and HTTPS is required.
+Workspace writes remain disabled unless `ASI_LOCAL_ALLOW_WORKSPACE_WRITE=1`
+is explicitly set.
 
 ---
 
@@ -35,7 +68,7 @@ This project is independent and is not affiliated with, endorsed by, or sponsore
 - Interactive REPL with slash commands and streaming output
 - REPL startup provider wizard (choose provider, API key, model before chat)
 - API key safety: wizard keys are session-only by default unless explicitly persisted
-- Provider support: OpenAI, DeepSeek, Claude (API key + Claude OAuth token)
+- Provider support: OpenAI, DeepSeek, Claude (API key + Claude OAuth token), Ollama, LM Studio, vLLM, TGI, and explicit OpenAI-compatible endpoints
 - Tool system: `bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`
 - Compact read display: `read_file` defaults to chunked ranges and UI shows a concise read summary instead of dumping full file content
 - Web tools: `web_search`, `web_fetch`

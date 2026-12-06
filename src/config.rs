@@ -369,6 +369,13 @@ pub fn normalize_provider_name(raw: &str) -> String {
         "openai" | "gpt" => "openai".to_string(),
         "deepseek" | "deepseek-ai" => "deepseek".to_string(),
         "claude" | "anthropic" | "claude-code" | "claude code" => "claude".to_string(),
+        "ollama" => "ollama".to_string(),
+        "lmstudio" | "lm-studio" | "lm studio" => "lmstudio".to_string(),
+        "openai-compatible" | "openai_compatible" | "openai compat" => {
+            "openai-compatible".to_string()
+        }
+        "vllm" => "vllm".to_string(),
+        "tgi" => "tgi".to_string(),
         "" => "openai".to_string(),
         other => {
             if other.starts_with("deepseek-") {
@@ -428,6 +435,11 @@ pub fn default_model(provider: &str) -> &'static str {
     match normalize_provider_name(provider).as_str() {
         "claude" => "sonnet",
         "deepseek" => "deepseek-v4-pro",
+        "ollama" => "qwen3-coder",
+        "lmstudio" => "local-model",
+        "openai-compatible" => "local-model",
+        "vllm" => "local-model",
+        "tgi" => "local-model",
         _ => "gpt-4.1-mini",
     }
 }
@@ -441,6 +453,9 @@ pub fn is_model_compatible_with_provider(provider: &str, model: &str) -> bool {
     match normalize_provider_name(provider).as_str() {
         "deepseek" => normalized_model.starts_with("deepseek-"),
         "claude" => normalized_model.starts_with("claude-"),
+        "ollama" | "lmstudio" | "openai-compatible" | "vllm" | "tgi" => {
+            !normalized_model.is_empty()
+        }
         _ => !normalized_model.starts_with("deepseek-") && !normalized_model.starts_with("claude-"),
     }
 }
@@ -456,6 +471,13 @@ pub fn reconcile_model_for_provider(provider: &str, model: &str) -> (String, boo
             true,
         )
     }
+}
+
+pub fn is_local_open_source_provider(provider: &str) -> bool {
+    matches!(
+        normalize_provider_name(provider).as_str(),
+        "ollama" | "lmstudio" | "openai-compatible" | "vllm" | "tgi"
+    )
 }
 
 pub fn api_env_status() -> Vec<(String, String)> {
@@ -501,6 +523,31 @@ pub fn api_env_status() -> Vec<(String, String)> {
             env::var("ANTHROPIC_BASE_URL")
                 .unwrap_or_else(|_| "https://api.anthropic.com".to_string()),
         ),
+        (
+            "OLLAMA_BASE_URL".to_string(),
+            env::var("OLLAMA_BASE_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:11434/v1".to_string()),
+        ),
+        (
+            "LMSTUDIO_BASE_URL".to_string(),
+            env::var("LMSTUDIO_BASE_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:1234/v1".to_string()),
+        ),
+        (
+            "ASI_OPENAI_COMPAT_BASE_URL".to_string(),
+            env::var("ASI_OPENAI_COMPAT_BASE_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:11434/v1".to_string()),
+        ),
+        (
+            "VLLM_BASE_URL".to_string(),
+            env::var("VLLM_BASE_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:8000/v1".to_string()),
+        ),
+        (
+            "TGI_BASE_URL".to_string(),
+            env::var("TGI_BASE_URL")
+                .unwrap_or_else(|_| "http://127.0.0.1:8080/v1".to_string()),
+        ),
     ]
 }
 
@@ -522,14 +569,22 @@ pub fn apply_api_key_env(cfg: &AppConfig) {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_model_compatible_with_provider, normalize_execution_speed, normalize_provider_name,
-        reconcile_model_for_provider, AppConfig,
+        is_local_open_source_provider, is_model_compatible_with_provider,
+        normalize_execution_speed, normalize_provider_name, reconcile_model_for_provider, AppConfig,
     };
 
     #[test]
     fn normalize_provider_aliases() {
         assert_eq!(normalize_provider_name("Claude Code"), "claude");
         assert_eq!(normalize_provider_name("deepseek-ai"), "deepseek");
+        assert_eq!(normalize_provider_name("ollama"), "ollama");
+        assert_eq!(normalize_provider_name("LM Studio"), "lmstudio");
+        assert_eq!(
+            normalize_provider_name("openai-compatible"),
+            "openai-compatible"
+        );
+        assert_eq!(normalize_provider_name("vllm"), "vllm");
+        assert_eq!(normalize_provider_name("tgi"), "tgi");
         assert_eq!(normalize_provider_name("deepseek-reasoner"), "deepseek");
         assert_eq!(
             normalize_provider_name("claude-3-7-sonnet-latest"),
@@ -554,6 +609,12 @@ mod tests {
             "openai",
             "claude-3-7-sonnet-latest"
         ));
+        assert!(is_model_compatible_with_provider(
+            "ollama",
+            "qwen3-coder"
+        ));
+        assert!(is_local_open_source_provider("lmstudio"));
+        assert!(!is_local_open_source_provider("deepseek"));
     }
 
     #[test]
