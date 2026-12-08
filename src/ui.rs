@@ -10,23 +10,18 @@ const CUBIST_DIFF_REMOVED: &str = "38;2;240;230;210;48;2;176;90;60";
 const CUBIST_DIFF_ADDED: &str = "38;2;34;34;34;48;2;122;143;92";
 const CUBIST_SPINNER_FRAMES: [&str; 6] = ["\u{25C6}", "\u{25C7}", "\u{25B2}", "\u{25B3}", "\u{25B0}", "\u{25B1}"];
 
-// ── Aurora theme ────────────────────────────────────────────────────────
-// A Claude Code / Codex-inspired look: soft truecolor gradient accents,
-// star-glyph spinner, `●` tool headers with `⎿` result gutters, rounded
-// cards, and quiet dim metadata. Designed to feel calm and hand-crafted
-// rather than terminal-loud.
-const AURORA_CORAL: &str = "38;2;255;138;101";
-const AURORA_VIOLET: &str = "38;2;167;139;250";
-const AURORA_TEAL: &str = "38;2;94;234;212";
-const AURORA_ROSE: &str = "38;2;251;113;133";
-const AURORA_MIST: &str = "38;2;138;143;158";
-const AURORA_GOLD: &str = "38;2;250;204;21";
-const AURORA_DIFF_REMOVED: &str = "38;2;255;205;210;48;2;103;44;52";
-const AURORA_DIFF_ADDED: &str = "38;2;209;250;229;48;2;24;84;62";
-const AURORA_GRAD_FROM: (u8, u8, u8) = (255, 138, 101);
-const AURORA_GRAD_TO: (u8, u8, u8) = (167, 139, 250);
-const AURORA_SPINNER_FRAMES: [&str; 8] =
-    ["\u{273B}", "\u{273C}", "\u{273D}", "\u{2733}", "\u{2731}", "\u{2733}", "\u{273D}", "\u{273C}"];
+// The persisted theme key remains "aurora" for existing user configurations.
+const SIGNAL_CYAN: &str = "38;2;64;205;255";
+const SIGNAL_BLUE: &str = "38;2;126;132;255";
+const SIGNAL_LIME: &str = "38;2;174;232;112";
+const SIGNAL_RED: &str = "38;2;255;105;112";
+const SIGNAL_MUTED: &str = "38;2;119;145;164";
+const SIGNAL_AMBER: &str = "38;2;255;190;79";
+const SIGNAL_DIFF_REMOVED: &str = "38;2;255;220;220;48;2;105;35;47";
+const SIGNAL_DIFF_ADDED: &str = "38;2;215;255;225;48;2;28;82;57";
+const SIGNAL_GRAD_FROM: (u8, u8, u8) = (64, 205, 255);
+const SIGNAL_GRAD_TO: (u8, u8, u8) = (126, 132, 255);
+const SIGNAL_SPINNER_FRAMES: [&str; 6] = ["[=   ]", "[ =  ]", "[  = ]", "[   =]", "[  = ]", "[ =  ]"];
 
 pub struct Ui {
     color: bool,
@@ -72,37 +67,28 @@ impl Ui {
     }
 
     fn welcome_aurora(&self, cwd: &str) -> String {
-        // Claude Code-style greeting: a starburst glyph, gradient wordmark,
-        // then quiet metadata lines. No heavy box — whitespace is the frame.
-        let star = self.paint("\u{273B}", AURORA_CORAL);
-        let word = self.gradient_text(APP_NAME);
-        let version = self.dim(&format!("v{}", APP_VERSION));
-        let rule = self.paint(&"\u{2500}".repeat(44), AURORA_MIST);
-        let hint = format!(
-            "{}  {}  {}",
-            self.dim("/help"),
-            self.dim("/status"),
-            self.dim("/theme"),
-        );
+        let word = self.gradient_text(&format!("{} :: TERMINAL", APP_NAME.to_ascii_uppercase()));
+        let version = self.dim(&format!("BUILD {}", APP_VERSION));
+        let rule = self.paint(&"=".repeat(48), SIGNAL_MUTED);
         [
-            format!("{} {} {}", star, word, version),
-            self.dim(&format!("  {}", cwd)),
-            format!("  {}", hint),
-            format!("  {}", rule),
+            format!("{}  {}", word, version),
+            self.paint("SESSION / READY", SIGNAL_LIME),
+            format!("WORKSPACE :: {}", cwd),
+            "COMMANDS  /help  /status  /theme".to_string(),
+            rule,
         ]
         .join("\n")
     }
 
-    /// Paint each character of `text` with a color interpolated between the
-    /// aurora gradient endpoints. Falls back to plain text when color is off.
+    /// Paint each character with the theme gradient, or plain text without color.
     fn gradient_text(&self, text: &str) -> String {
         if !self.color {
             return text.to_string();
         }
         let chars: Vec<char> = text.chars().collect();
         let n = chars.len().max(1);
-        let (fr, fg, fb) = AURORA_GRAD_FROM;
-        let (tr, tg, tb) = AURORA_GRAD_TO;
+        let (fr, fg, fb) = SIGNAL_GRAD_FROM;
+        let (tr, tg, tb) = SIGNAL_GRAD_TO;
         let mut out = String::new();
         for (i, c) in chars.iter().enumerate() {
             let t = i as f64 / (n.saturating_sub(1).max(1)) as f64;
@@ -206,21 +192,18 @@ impl Ui {
         }
         if self.theme == "aurora" {
             return [
-                self.dim("  Try:"),
+                self.paint("QUICK ACTIONS", SIGNAL_MUTED),
                 format!(
-                    "  {} {}",
-                    self.paint("\u{00B7}", AURORA_CORAL),
-                    self.dim("\"scaffold a feature\" or \"inspect this repository\"")
+                    "01  {}",
+                    self.paint("scaffold a feature or inspect a repository", SIGNAL_CYAN)
                 ),
                 format!(
-                    "  {} {}",
-                    self.paint("\u{00B7}", AURORA_VIOLET),
-                    self.dim("precise prompts for edits, commands, and debugging")
+                    "02  {}",
+                    self.paint("describe edits, commands, or debugging goals", SIGNAL_BLUE)
                 ),
                 format!(
-                    "  {} {}",
-                    self.paint("\u{00B7}", AURORA_TEAL),
-                    self.dim("auto mode is on \u{2014} /auto off for manual tool control")
+                    "03  {}",
+                    self.paint("auto mode is on; use /auto off for manual control", SIGNAL_LIME)
                 ),
             ]
             .join("\n");
@@ -240,7 +223,11 @@ impl Ui {
             return format!("{} ", self.accent("\u{25B0}\u{25B0}\u{25B1}\u{25B1} ASI Code \u{25B8}"));
         }
         if self.theme == "aurora" {
-            return format!("{} ", self.paint("\u{276F}", AURORA_CORAL));
+            return format!(
+                "{} {} ",
+                self.paint("ASI Code", SIGNAL_CYAN),
+                self.paint(">", "39")
+            );
         }
         format!("{} ", self.accent("ASI Code>"))
     }
@@ -249,7 +236,7 @@ impl Ui {
         if self.theme == "cubist" {
             self.accent("\u{25C6} ASI Code")
         } else if self.theme == "aurora" {
-            self.paint("\u{273B}", AURORA_CORAL)
+            self.paint("ASI ::", SIGNAL_BLUE)
         } else {
             self.accent("ASI Code")
         }
@@ -257,13 +244,12 @@ impl Ui {
 
     pub fn assistant(&self, text: &str) -> String {
         if self.theme == "aurora" {
-            // Claude Code style: a single star bullet, body indented under it.
             let mut out = String::new();
             for (i, line) in text.lines().enumerate() {
                 if i == 0 {
                     out.push_str(&format!("{} {}", self.assistant_label(), line));
                 } else {
-                    out.push_str(&format!("\n  {}", line));
+                    out.push_str(&format!("\n    | {}", line));
                 }
             }
             if text.is_empty() {
@@ -293,33 +279,32 @@ impl Ui {
         format!("{}\n{}\n{}\n{}", head, border, body, border)
     }
 
-    /// Claude Code-style tool rendering: a colored `●` header naming the
-    /// tool, then the result body in a `⎿`-anchored dim gutter. Long bodies
-    /// are shown in full but the gutter keeps them visually secondary.
     fn tool_panel_aurora(&self, name: &str, status: &str, body: &str) -> String {
-        let dot_color = if status == "ok" || status == "result" {
-            AURORA_TEAL
+        let status_color = if status == "ok" || status == "result" {
+            SIGNAL_LIME
         } else {
-            AURORA_ROSE
+            SIGNAL_RED
         };
         let head = format!(
-            "{} {}{}",
-            self.paint("\u{25CF}", dot_color),
+            "{} {} {}",
+            self.paint("┌─ TOOL ::", SIGNAL_CYAN),
             self.paint(name, "1"),
-            if status == "ok" || status == "result" {
-                String::new()
-            } else {
-                format!(" {}", self.paint(&format!("({})", status), AURORA_ROSE))
-            }
+            self.paint(&format!("[{}]", status.to_ascii_uppercase()), status_color)
         );
         let styled_body = self.style_tool_body(name, body);
         let mut out = String::new();
         out.push_str(&head);
-        for (i, line) in styled_body.lines().enumerate() {
-            let gutter = if i == 0 { "\u{23BF} " } else { "   " };
+        let mut line_count = 0;
+        for line in styled_body.lines() {
+            line_count += 1;
             out.push('\n');
-            out.push_str(&format!("  {}{}", self.paint(gutter, AURORA_MIST), line));
+            out.push_str(&format!("{} {}", self.paint("│", SIGNAL_MUTED), line));
         }
+        out.push('\n');
+        out.push_str(&self.paint(
+            &format!("└─ END TOOL / {} LINE(S)", line_count),
+            SIGNAL_MUTED,
+        ));
         out
     }
 
@@ -334,8 +319,8 @@ impl Ui {
         if self.theme == "aurora" {
             return format!(
                 "{}\n  {}",
-                format!("{} {}", self.paint("\u{25CF}", AURORA_TEAL), self.dim(header)),
-                self.dim("\u{23BF} content folded \u{00B7} /toolcall read_file <path> <start> <lines> for exact ranges"),
+                self.paint(&format!("SOURCE :: {}", header), SIGNAL_CYAN),
+                self.dim("preview folded; use read_file with a line range for exact content"),
             );
         }
         format!(
@@ -357,18 +342,17 @@ impl Ui {
         if self.theme == "aurora" {
             let head = format!(
                 "{} {}",
-                self.paint("\u{25CF}", AURORA_GOLD),
+                self.paint("[ACTION REQUEST]", SIGNAL_AMBER),
                 self.paint(head_line, "1"),
             );
             let mut out = String::new();
             out.push_str(&head);
-            for (i, line) in rest_lines.iter().enumerate() {
+            for line in rest_lines {
                 if line.starts_with("</toolcall") {
                     continue;
                 }
-                let gutter = if i == 0 { "\u{23BF} " } else { "   " };
                 out.push('\n');
-                out.push_str(&format!("  {}{}", self.paint(gutter, AURORA_MIST), self.dim(line)));
+                out.push_str(&format!("  > {}", self.dim(line)));
             }
             return out;
         }
@@ -427,17 +411,16 @@ impl Ui {
             );
         }
         if self.theme == "aurora" {
-            let frame = AURORA_SPINNER_FRAMES
-                [((elapsed_secs.wrapping_mul(5)) % AURORA_SPINNER_FRAMES.len() as u64) as usize];
-            let verbs = ["Thinking", "Weaving", "Tracing", "Shaping", "Polishing"];
+            let frame = SIGNAL_SPINNER_FRAMES
+                [((elapsed_secs.wrapping_mul(5)) % SIGNAL_SPINNER_FRAMES.len() as u64) as usize];
+            let verbs = ["ANALYZING", "REASONING", "COMPOSING", "CHECKING"];
             let verb = verbs[((elapsed_secs / 4) % verbs.len() as u64) as usize];
             return format!(
-                "{} {}{} {}",
-                self.paint(frame, AURORA_CORAL),
-                self.paint(verb, AURORA_VIOLET),
-                self.paint("\u{2026}", AURORA_VIOLET),
+                "{} ASI / {} {}",
+                self.paint(frame, SIGNAL_CYAN),
+                self.paint(verb, SIGNAL_BLUE),
                 self.dim(&format!(
-                    "({}s \u{00B7} {} tokens \u{00B7} esc to interrupt)",
+                    "{}s  |  {} tokens  |  esc to interrupt",
                     elapsed_secs, tokens
                 ))
             );
@@ -463,8 +446,8 @@ impl Ui {
         if self.theme == "aurora" {
             return format!(
                 "{} {}",
-                self.paint("\u{273B} Done", AURORA_TEAL),
-                self.dim(&format!("({}s \u{00B7} {} tokens)", elapsed_secs, tokens))
+                self.paint("ASI / TURN COMPLETE", SIGNAL_LIME),
+                self.dim(&format!("{}s  |  {} tokens", elapsed_secs, tokens))
             );
         }
         format!(
@@ -484,12 +467,11 @@ impl Ui {
                 .join("\n");
         }
         if self.theme == "aurora" {
-            // Italic dim thinking, indented — quiet, like Claude Code.
             let mut out = String::new();
-            out.push_str(&self.paint("\u{2234} thinking", AURORA_VIOLET));
+            out.push_str(&self.paint("MODEL TRACE :: THINKING", SIGNAL_BLUE));
             for line in text.lines() {
                 out.push('\n');
-                out.push_str(&format!("  {}", self.paint(line, &format!("3;{}", AURORA_MIST))));
+                out.push_str(&format!("  | {}", self.paint(line, &format!("3;{}", SIGNAL_MUTED))));
             }
             return out;
         }
@@ -512,7 +494,7 @@ impl Ui {
             return format!("{} {}", self.err("\u{25E2} ERROR"), text);
         }
         if self.theme == "aurora" {
-            return format!("{} {}", self.paint("\u{2716} error", AURORA_ROSE), text);
+            return format!("{} {}", self.paint("[ASI ERROR]", SIGNAL_RED), text);
         }
         format!("{} {}", self.err("ERROR"), text)
     }
@@ -522,7 +504,7 @@ impl Ui {
             return format!("{} {}", self.dim("\u{25C7} INFO"), text);
         }
         if self.theme == "aurora" {
-            return self.dim(&format!("\u{00B7} {}", text));
+            return self.paint(&format!("ASI :: {}", text), SIGNAL_MUTED);
         }
         format!("{} {}", self.dim("INFO"), text)
     }
@@ -556,7 +538,6 @@ impl Ui {
             return self.mosaic_panel(&lines, self.accent_code()).join("\n");
         }
         if self.theme == "aurora" {
-            // A single quiet metadata block with dotted leaders, no box.
             let rows = [
                 ("project", project),
                 ("setup", setup_status),
@@ -571,9 +552,9 @@ impl Ui {
                 .map(|(k, v)| {
                     let pad = key_width - k.chars().count();
                     format!(
-                        "  {}{}  {}",
-                        self.paint(k, AURORA_MIST),
-                        self.paint(&format!(" {}", "\u{00B7}".repeat(pad + 2)), AURORA_MIST),
+                        "  {}{} :: {}",
+                        self.paint(&k.to_ascii_uppercase(), SIGNAL_MUTED),
+                        " ".repeat(pad),
                         v
                     )
                 })
@@ -624,13 +605,13 @@ impl Ui {
         if self.theme == "aurora" {
             let mut bar = String::with_capacity(width * 3);
             for i in 0..width {
-                bar.push_str(if i < filled { "\u{2501}" } else { "\u{2508}" });
+                bar.push_str(if i < filled { "■" } else { "·" });
             }
             return Some(format!(
-                "  {} {} {}",
-                self.paint(&bar, AURORA_VIOLET),
-                self.dim(&format!("{}/{}", current, total)),
-                self.paint("\u{273B}", AURORA_CORAL),
+                "TASK [{}] {}/{}",
+                self.paint(&bar, SIGNAL_BLUE),
+                current,
+                total
             ));
         }
         let mut bar = String::with_capacity(width * 3);
@@ -655,7 +636,7 @@ impl Ui {
             ("dark-ansi", "Dark mode (ANSI colors only)"),
             ("light-ansi", "Light mode (ANSI colors only)"),
             ("cubist", "Cubist (Picasso-inspired truecolor)"),
-            ("aurora", "Aurora (Claude Code-inspired truecolor)"),
+            ("aurora", "ASI Signal (original truecolor)"),
         ];
 
         let mut lines = vec![
@@ -754,7 +735,7 @@ impl Ui {
     fn accent_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_COBALT,
-            "aurora" => AURORA_VIOLET,
+            "aurora" => SIGNAL_BLUE,
             "light" => "34",
             "dark-colorblind" => "94",
             "light-colorblind" => "94",
@@ -767,7 +748,7 @@ impl Ui {
     fn warn_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_OCHRE,
-            "aurora" => AURORA_GOLD,
+            "aurora" => SIGNAL_AMBER,
             "light" => "35",
             "dark-colorblind" => "93",
             "light-colorblind" => "95",
@@ -780,7 +761,7 @@ impl Ui {
     fn ok_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_SAGE,
-            "aurora" => AURORA_TEAL,
+            "aurora" => SIGNAL_LIME,
             "dark-colorblind" | "light-colorblind" => "96",
             _ => "32",
         }
@@ -789,7 +770,7 @@ impl Ui {
     fn err_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_TERRA,
-            "aurora" => AURORA_ROSE,
+            "aurora" => SIGNAL_RED,
             "dark-colorblind" | "light-colorblind" => "91",
             _ => "31",
         }
@@ -798,7 +779,7 @@ impl Ui {
     fn dim_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_SLATE,
-            "aurora" => AURORA_MIST,
+            "aurora" => SIGNAL_MUTED,
             "light" | "light-colorblind" | "light-ansi" => "30",
             _ => "90",
         }
@@ -807,7 +788,7 @@ impl Ui {
     fn diff_removed_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_DIFF_REMOVED,
-            "aurora" => AURORA_DIFF_REMOVED,
+            "aurora" => SIGNAL_DIFF_REMOVED,
             "light" | "light-colorblind" => "31",
             _ => "97;41",
         }
@@ -816,7 +797,7 @@ impl Ui {
     fn diff_added_code(&self) -> &str {
         match self.theme.as_str() {
             "cubist" => CUBIST_DIFF_ADDED,
-            "aurora" => AURORA_DIFF_ADDED,
+            "aurora" => SIGNAL_DIFF_ADDED,
             "light" | "light-colorblind" => "32",
             _ => "30;42",
         }
@@ -1010,46 +991,56 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn aurora_welcome_uses_gradient_and_star() {
+    fn signal_welcome_uses_gradient_and_session_header() {
         let ui = Ui::new_with(true, "aurora");
         let w = ui.welcome_card("D:\\test");
-        assert!(w.contains('\u{273B}'), "missing star glyph: {:?}", w);
+        assert!(w.contains("WORKSPACE :: D:\\test"));
+        assert!(w.contains("SESSION / READY"));
         assert!(w.contains("\x1b[1;38;2;"), "missing gradient escapes: {:?}", w);
         assert!(w.contains("D:\\test"), "missing cwd: {:?}", w);
     }
 
     #[test]
-    fn aurora_prompt_is_minimal_chevron() {
+    fn signal_prompt_identifies_input_lane() {
         let ui = Ui::new_with(false, "aurora");
         let p = ui.input_prompt();
-        assert!(p.contains('\u{276F}'), "missing chevron: {:?}", p);
+        assert_eq!(p, "ASI Code > ");
+        assert!(!p.contains('\u{276F}'), "should not use a chevron prompt: {:?}", p);
         assert!(!p.contains("ASI Code>"), "should not use legacy prompt: {:?}", p);
     }
 
     #[test]
-    fn aurora_tool_panel_uses_dot_header_and_gutter() {
+    fn signal_prompt_uses_terminal_default_foreground_for_marker() {
+        let ui = Ui::new_with(true, "aurora");
+        let p = ui.input_prompt();
+        assert!(p.contains("\x1b[39m>\x1b[0m"));
+    }
+
+    #[test]
+    fn signal_tool_panel_uses_execution_frame() {
         let ui = Ui::new_with(false, "aurora");
         let p = ui.tool_panel("bash", "ok", "exit=0\nhello");
-        assert!(p.contains('\u{25CF}'), "missing dot header: {:?}", p);
-        assert!(p.contains('\u{23BF}'), "missing result gutter: {:?}", p);
+        assert!(p.contains("TOOL :: bash"), "missing tool header: {:?}", p);
+        assert!(p.contains("END TOOL / 2 LINE(S)"), "missing closing frame: {:?}", p);
+        assert!(p.contains('\u{2502}'), "missing frame gutter: {:?}", p);
         assert!(p.contains("bash"));
-        assert!(!p.contains("TOOL bash"), "should not use legacy header: {:?}", p);
+        assert!(!p.contains("⎿"), "should not use a result-gutter motif: {:?}", p);
     }
 
     #[test]
-    fn aurora_tool_panel_error_status_is_visible() {
+    fn signal_tool_panel_error_status_is_visible() {
         let ui = Ui::new_with(false, "aurora");
         let p = ui.tool_panel("bash", "error", "boom");
-        assert!(p.contains("(error)"), "error status must be shown: {:?}", p);
+        assert!(p.contains("[ERROR]"), "error status must be shown: {:?}", p);
     }
 
     #[test]
-    fn aurora_spinner_cycles_star_frames() {
+    fn signal_spinner_cycles_progress_frames() {
         let ui = Ui::new_with(false, "aurora");
         let mut distinct = HashSet::new();
         for sec in 0..8u64 {
             let line = ui.spinning_line(sec, 0);
-            for f in &AURORA_SPINNER_FRAMES {
+            for f in &SIGNAL_SPINNER_FRAMES {
                 if line.starts_with(*f) {
                     distinct.insert(*f);
                 }
@@ -1059,39 +1050,38 @@ mod tests {
     }
 
     #[test]
-    fn aurora_startup_card_uses_dotted_leaders() {
+    fn signal_startup_card_uses_key_value_rows() {
         let ui = Ui::new_with(false, "aurora");
         let card = ui.startup_card("D:\\demo", "ok", "on", "off", "standard", "deep");
-        assert!(card.contains("project"));
-        assert!(card.contains('\u{00B7}'), "missing dotted leader: {:?}", card);
+        assert!(card.contains("PROJECT :: D:\\demo"));
+        assert!(card.contains("SANDBOX :: off"));
         assert!(!card.contains("INFO"), "should not use legacy INFO lines: {:?}", card);
     }
 
     #[test]
-    fn aurora_progress_bar_renders() {
+    fn signal_progress_bar_renders() {
         let ui = Ui::new_with(false, "aurora");
-        let bar = ui.progress_bar(3, 10).expect("aurora should render bar");
-        assert!(bar.contains('\u{2501}'), "missing filled cell: {:?}", bar);
-        assert!(bar.contains('\u{2508}'), "missing empty cell: {:?}", bar);
+        let bar = ui.progress_bar(3, 10).expect("signal theme should render bar");
+        assert!(bar.contains("TASK ["), "missing task progress label: {:?}", bar);
         assert!(bar.contains("3/10"));
     }
 
     #[test]
-    fn aurora_stream_filter_renders_intent_panel() {
+    fn signal_stream_filter_renders_intent_panel() {
         let mut sf = CubistStreamFilter::new("aurora");
         let mut out = String::new();
         sf.write("hi <toolcall>\nread_file foo.rs\n</toolcall> bye", &mut out);
         sf.flush(&mut out);
-        assert!(out.contains('\u{25CF}'), "missing intent dot: {:?}", out);
+        assert!(out.contains("[ACTION REQUEST]"), "missing request label: {:?}", out);
         assert!(out.contains("read_file"));
         assert!(!out.contains("<toolcall>"));
     }
 
     #[test]
-    fn aurora_theme_menu_lists_aurora_as_eighth() {
+    fn signal_theme_menu_lists_signal_as_eighth() {
         let ui = Ui::new_with(false, "dark");
         let m = ui.theme_menu("dark");
-        assert!(m.contains("8. Aurora"), "expected 8th item Aurora: {:?}", m);
+        assert!(m.contains("8. ASI Signal"), "expected eighth Signal theme: {:?}", m);
     }
 
     #[test]
