@@ -1,4 +1,4 @@
-use glob::glob;
+﻿use glob::glob;
 use regex::Regex;
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
@@ -1073,6 +1073,130 @@ fn rewrite_grep_pipe_for_powershell(command: &str) -> String {
     out
 }
 
+fn rewrite_unix_shell_operators_outside_strings(command: &str) -> String {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum State {
+        Normal,
+        SingleQuoted,
+        DoubleQuoted,
+        SingleHereString,
+        DoubleHereString,
+    }
+
+    let chars: Vec<char> = command.chars().collect();
+    let mut output = String::new();
+    let mut state = State::Normal;
+    let mut at_line_start = false;
+    let mut index = 0;
+
+    while index < chars.len() {
+        match state {
+            State::Normal => {
+                if index + 1 < chars.len() && chars[index] == '@' {
+                    if chars[index + 1] == '\'' {
+                        output.extend(['@', '\'']);
+                        index += 2;
+                        state = State::SingleHereString;
+                        at_line_start = false;
+                        continue;
+                    }
+                    if chars[index + 1] == '"' {
+                        output.extend(['@', '"']);
+                        index += 2;
+                        state = State::DoubleHereString;
+                        at_line_start = false;
+                        continue;
+                    }
+                }
+                if chars[index] == '\'' {
+                    output.push('\'');
+                    state = State::SingleQuoted;
+                    index += 1;
+                } else if chars[index] == '"' {
+                    output.push('"');
+                    state = State::DoubleQuoted;
+                    index += 1;
+                } else if index + 1 < chars.len()
+                    && chars[index] == '&'
+                    && chars[index + 1] == '&'
+                {
+                    output.push(';');
+                    index += 2;
+                } else if index + 1 < chars.len()
+                    && chars[index] == '|'
+                    && chars[index + 1] == '|'
+                {
+                    output.push(';');
+                    index += 2;
+                } else {
+                    output.push(chars[index]);
+                    index += 1;
+                }
+            }
+            State::SingleQuoted => {
+                output.push(chars[index]);
+                if chars[index] == '\'' {
+                    if index + 1 < chars.len() && chars[index + 1] == '\'' {
+                        output.push(chars[index + 1]);
+                        index += 2;
+                    } else {
+                        state = State::Normal;
+                        index += 1;
+                    }
+                } else {
+                    index += 1;
+                }
+            }
+            State::DoubleQuoted => {
+                output.push(chars[index]);
+                if chars[index] == '`' && index + 1 < chars.len() {
+                    output.push(chars[index + 1]);
+                    index += 2;
+                } else if chars[index] == '"' {
+                    state = State::Normal;
+                    index += 1;
+                } else {
+                    index += 1;
+                }
+            }
+            State::SingleHereString => {
+                if at_line_start
+                    && index + 1 < chars.len()
+                    && chars[index] == '\''
+                    && chars[index + 1] == '@'
+                {
+                    output.push_str("'@");
+                    index += 2;
+                    state = State::Normal;
+                    at_line_start = false;
+                } else {
+                    output.push(chars[index]);
+                    at_line_start = chars[index] == '\n';
+                    index += 1;
+                }
+            }
+            State::DoubleHereString => {
+                if at_line_start
+                    && index + 1 < chars.len()
+                    && chars[index] == '"'
+                    && chars[index + 1] == '@'
+                {
+                    output.push_str("\"@");
+                    index += 2;
+                    state = State::Normal;
+                    at_line_start = false;
+                } else {
+                    output.push(chars[index]);
+                    at_line_start = chars[index] == '\n';
+                    index += 1;
+                }
+            }
+        }
+    }
+
+    output
+}
+
 fn normalize_windows_shell_command(command: &str) -> String {
     let mut cmd = command.trim().to_string();
     if cmd.is_empty() {
@@ -1084,11 +1208,7 @@ fn normalize_windows_shell_command(command: &str) -> String {
     cmd = rewrite_bash_group_pipe_python_for_powershell(&cmd);
     cmd = rewrite_grep_pipe_for_powershell(&cmd);
 
-    // PowerShell 5.1 doesn't support `&&`.
-    cmd = cmd.replace("&&", ";");
-    // Keep behavior predictable across PowerShell versions: treat `||` as
-    // sequential fallback separator (best-effort Unix->PowerShell rewrite).
-    cmd = cmd.replace("||", ";");
+    cmd = rewrite_unix_shell_operators_outside_strings(&cmd);
 
     if let Ok(re) = Regex::new(r#"(?i)\becho\s+-e\s+('([^']*)'|"((?:[^"\\]|\\.)*)")"#) {
         cmd = re
@@ -4973,6 +5093,23 @@ name='asi'
         assert!(got.contains("cd D:\\repo ; Get-ChildItem -Force ;"));
         assert!(got.contains("curl.exe -s http://localhost:3000 | Select-Object -First 20"));
         assert!(got.contains("npm.cmd run dev"));
+    }
+
+    #[test]
+    fn normalize_windows_shell_command_preserves_operators_in_quoted_strings() {
+        let cmd = r#"$js = "if (a && b || c)"; python -c "print(a || b)""#;
+        let got = normalize_windows_shell_command(cmd);
+        assert!(got.contains(r#"$js = "if (a && b || c)""#));
+        assert!(got.contains(r#"python -c "print(a || b)""#));
+    }
+
+    #[test]
+    fn normalize_windows_shell_command_preserves_operators_in_here_strings() {
+        let cmd = "cd D:\\repo && $js = @'\nconst AC = window.AudioContext || window.webkitAudioContext;\nif (a && b) { c(); }\n'@";
+        let got = normalize_windows_shell_command(cmd);
+        assert!(got.contains("cd D:\\repo ;"));
+        assert!(got.contains("window.AudioContext || window.webkitAudioContext"));
+        assert!(got.contains("if (a && b)"));
     }
 
     #[test]
