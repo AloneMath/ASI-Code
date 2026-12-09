@@ -1549,8 +1549,8 @@ fn run_tool_loop_core(
         }
     }
 
-    // A budget stop (steps, time, no progress) can land right after a tool
-    // round, leaving the user with a raw tool result instead of an answer.
+    // A stop (steps, time, no progress) can land right after a tool round,
+    // leaving the user with a raw tool result instead of an answer.
     // Spend one tools-disabled call to turn the gathered evidence into one.
     if let Some(reason) = loop_stop_reason.as_deref() {
         let ended_on_tool_output = current.is_tool_result || rt.last_message_is_tool_result();
@@ -1564,6 +1564,11 @@ fn run_tool_loop_core(
                 render_turn_output_for_mode(mode, ui, markdown_render, &answer, false, false);
                 extra_cost += answer.turn_cost_usd;
                 current = answer;
+            } else {
+                eprintln!(
+                    "auto-agent finalization failed; task completion is unconfirmed (stop reason: {}).",
+                    reason
+                );
             }
         }
     }

@@ -276,7 +276,8 @@ impl Ui {
         }
         let head = self.warn(&format!("TOOL {} ({})", name, status));
         let border = self.dim("\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}");
-        format!("{}\n{}\n{}\n{}", head, border, body, border)
+        let styled_body = self.style_tool_body(name, body);
+        format!("{}\n{}\n{}\n{}", head, border, styled_body, border)
     }
 
     fn tool_panel_aurora(&self, name: &str, status: &str, body: &str) -> String {
@@ -1291,6 +1292,27 @@ mod tests {
         // bash tool: + / - should pass through plain
         assert!(p.contains("+ this line should not"));
         assert!(p.contains("- this either"));
+    }
+
+    #[test]
+    fn default_tool_panel_colors_added_and_removed_lines() {
+        let ui = Ui::new_with(true, "dark");
+        let panel = ui.tool_panel(
+            "edit_file",
+            "ok",
+            "[unified diff]\n@@ -1,1 +1,1 @@\n- old line\n+ new line",
+        );
+        assert!(panel.contains("\x1b[97;41m- old line\x1b[0m"));
+        assert!(panel.contains("\x1b[30;42m+ new line\x1b[0m"));
+    }
+
+    #[test]
+    fn default_tool_panel_keeps_diff_plain_when_color_is_disabled() {
+        let ui = Ui::new_with(false, "dark");
+        let panel = ui.tool_panel("write_file", "ok", "- old line\n+ new line");
+        assert!(panel.contains("- old line"));
+        assert!(panel.contains("+ new line"));
+        assert!(!panel.contains("\x1b["));
     }
 
     #[test]

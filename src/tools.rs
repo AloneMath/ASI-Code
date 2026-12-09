@@ -1816,9 +1816,23 @@ pub fn write_file(path: &str, content: &str) -> ToolResult {
             return ToolResult::err(e.to_string());
         }
     }
+    let (previous, read_error) = match fs::read_to_string(path) {
+        Ok(text) => (Some(text), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(e) => (None, Some(e.to_string())),
+    };
     match fs::write(path, content) {
         Ok(_) => {
             let mut output = format!("Wrote {} chars to {}", content.len(), path);
+            output.push_str("\n\n[unified diff]\n");
+            if let Some(error) = read_error {
+                output.push_str(&format!(
+                    "[diff unavailable: could not read previous file: {}]\n",
+                    error
+                ));
+            } else {
+                output.push_str(&generate_file_diff(previous.as_deref(), content));
+            }
             if let Ok(preview) = render_file_preview(path, 120, 5000) {
                 output.push_str("\n\n[preview]\n");
                 output.push_str(&preview);
@@ -1827,6 +1841,78 @@ pub fn write_file(path: &str, content: &str) -> ToolResult {
         }
         Err(e) => ToolResult::err(e.to_string()),
     }
+}
+
+fn generate_file_diff(previous: Option<&str>, updated: &str) -> String {
+    const CONTEXT_LINES: usize = 2;
+    const MAX_DIFF_CHARS: usize = 12_000;
+
+    let old_lines: Vec<&str> = previous.unwrap_or_default().lines().collect();
+    let new_lines: Vec<&str> = updated.lines().collect();
+    let mut prefix = 0;
+    while prefix < old_lines.len().min(new_lines.len()) && old_lines[prefix] == new_lines[prefix] {
+        prefix += 1;
+    }
+
+    let mut suffix = 0;
+    while suffix < old_lines.len().saturating_sub(prefix)
+        && suffix < new_lines.len().saturating_sub(prefix)
+        && old_lines[old_lines.len() - suffix - 1] == new_lines[new_lines.len() - suffix - 1]
+    {
+        suffix += 1;
+    }
+
+    if previous.is_some() && prefix == old_lines.len() && prefix == new_lines.len() {
+        return "  (no textual changes)\n".to_string();
+    }
+
+    let context_start = prefix.saturating_sub(CONTEXT_LINES);
+    let old_changed_end = old_lines.len().saturating_sub(suffix);
+    let new_changed_end = new_lines.len().saturating_sub(suffix);
+    let old_hunk_end = (old_changed_end + CONTEXT_LINES).min(old_lines.len());
+    let new_hunk_end = (new_changed_end + CONTEXT_LINES).min(new_lines.len());
+    let old_hunk_count = old_hunk_end.saturating_sub(context_start);
+    let new_hunk_count = new_hunk_end.saturating_sub(context_start);
+
+    let mut diff = if previous.is_none() {
+        format!("@@ -0,0 +1,{} @@\n", new_lines.len())
+    } else {
+        let old_start = if old_hunk_count == 0 {
+            context_start
+        } else {
+            context_start + 1
+        };
+        let new_start = if new_hunk_count == 0 {
+            context_start
+        } else {
+            context_start + 1
+        };
+        format!(
+            "@@ -{},{} +{},{} @@\n",
+            old_start, old_hunk_count, new_start, new_hunk_count
+        )
+    };
+    for line in &old_lines[context_start..prefix] {
+        diff.push_str(&format!("  {}\n", line));
+    }
+    for line in &old_lines[prefix..old_changed_end] {
+        diff.push_str(&format!("- {}\n", line));
+        if diff.len() >= MAX_DIFF_CHARS {
+            diff.push_str("... (diff truncated)\n");
+            return diff;
+        }
+    }
+    for line in &new_lines[prefix..new_changed_end] {
+        diff.push_str(&format!("+ {}\n", line));
+        if diff.len() >= MAX_DIFF_CHARS {
+            diff.push_str("... (diff truncated)\n");
+            return diff;
+        }
+    }
+    for line in &old_lines[old_changed_end..old_hunk_end] {
+        diff.push_str(&format!("  {}\n", line));
+    }
+    diff
 }
 
 /// Generate a unified diff showing the change with context lines.
@@ -4681,7 +4767,7 @@ pub fn tool_index() -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_windows_cache_dir_repair_command, edit_file, is_autoresearch_cache_path,
+        build_windows_cache_dir_repair_command, edit_file, is_autoresearch_cache_path, write_file,
         glob_search, grep_search,
         decode_key_value_text_value,
         decode_path_value,
@@ -4977,6 +5063,42 @@ runpy.run_path(script, run_name="__bridge__")
         assert!(result.ok, "{}", result.output);
         let text = fs::read_to_string(&path).expect("read written file");
         assert_eq!(text, "hello\nworld");
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn write_file_reports_added_and_removed_lines() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let mut path = std::env::temp_dir();
+        path.push(format!("asi_write_diff_{}.txt", ts));
+        fs::write(&path, "before\nkeep\n").expect("write fixture");
+
+        let result = write_file(path.to_str().unwrap(), "after\nkeep\n");
+        assert!(result.ok, "{}", result.output);
+        assert!(result.output.contains("[unified diff]"));
+        assert!(result.output.contains("- before\n"));
+        assert!(result.output.contains("+ after\n"));
+        assert!(result.output.contains("  keep\n"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn write_file_reports_new_file_lines_as_added() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let mut path = std::env::temp_dir();
+        path.push(format!("asi_write_new_diff_{}.txt", ts));
+
+        let result = write_file(path.to_str().unwrap(), "first\nsecond\n");
+        assert!(result.ok, "{}", result.output);
+        assert!(result.output.contains("@@ -0,0 +1,2 @@"));
+        assert!(result.output.contains("+ first\n"));
+        assert!(result.output.contains("+ second\n"));
         let _ = fs::remove_file(path);
     }
 

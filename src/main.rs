@@ -4755,7 +4755,13 @@ fn run_repl(
                 ui.info(&format_auto_validation_summary(&auto_validation_results))
             );
             for vr in &auto_validation_results {
-                let status = if vr.ok { "ok" } else { "error" };
+                let status = if vr.skipped {
+                    "skipped"
+                } else if vr.ok {
+                    "ok"
+                } else {
+                    "error"
+                };
                 let body = format!("command: {}\n{}", vr.command, vr.output);
                 println!("{}", ui.tool_panel("auto_validate", status, &body));
             }
@@ -4811,10 +4817,18 @@ fn run_repl(
                 auto_checkpoint_error_reported = false;
             }
         }
-        if !is_tool_call {
+        if !is_tool_call && auto_loop_stop_reason.is_none() {
             let elapsed = start.elapsed().as_secs();
             let token_count = stream_tokens.max(result.output_tokens);
             println!("{}", ui.done_line(elapsed, token_count));
+        } else if let Some(reason) = auto_loop_stop_reason.as_deref() {
+            println!(
+                "{}",
+                ui.info(&format!(
+                    "agent_stopped; completion_not_confirmed; reason={}",
+                    reason
+                ))
+            );
         }
 
         cfg.wallet_usd = (cfg.wallet_usd - turn_cost_sum).max(0.0);
@@ -14685,6 +14699,7 @@ fn push_unique_changed_file(changed_files: &mut Vec<String>, path: &str) {
 struct AutoValidationResult {
     command: String,
     ok: bool,
+    skipped: bool,
     output: String,
 }
 
@@ -14755,6 +14770,30 @@ fn build_auto_validation_commands(changed_files: &[String]) -> Vec<String> {
     commands
 }
 
+fn python_files_in(changed_files: &[String]) -> Vec<String> {
+    let mut files = Vec::new();
+    for path in changed_files {
+        if path.trim().to_ascii_lowercase().ends_with(".py") {
+            push_unique_changed_file(&mut files, path.trim());
+        }
+    }
+    files
+}
+
+fn build_python_ruff_command(py_files: &[String]) -> Option<String> {
+    let py_files = python_files_in(py_files);
+    if py_files.is_empty() {
+        return None;
+    }
+    let files = py_files
+        .iter()
+        .take(20)
+        .map(|path| shell_quote_for_bash_arg(path))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(format!("python -m ruff check --select F821 {}", files))
+}
+
 fn run_auto_validation_guards(changed_files: &[String]) -> Vec<AutoValidationResult> {
     let commands = build_auto_validation_commands(changed_files);
     let mut results = Vec::new();
@@ -14773,20 +14812,64 @@ fn run_auto_validation_guards(changed_files: &[String]) -> Vec<AutoValidationRes
         results.push(AutoValidationResult {
             command,
             ok: run.ok,
+            skipped: false,
             output: clip_chars(&output, 2400),
         });
+    }
+
+    let py_files = python_files_in(changed_files);
+    if let Some(ruff_command) = build_python_ruff_command(&py_files) {
+        let probe = tools::run_tool(
+            "bash",
+            "python -c \"import importlib.util; print('ASI_RUFF_AVAILABLE' if importlib.util.find_spec('ruff') else 'ASI_RUFF_UNAVAILABLE')\"",
+        );
+        if !probe.ok {
+            results.push(AutoValidationResult {
+                command: "python -m ruff check --select F821".to_string(),
+                ok: false,
+                skipped: false,
+                output: format!(
+                    "could not determine whether Ruff is available: {}",
+                    probe.output.trim()
+                ),
+            });
+        } else if probe.output.contains("ASI_RUFF_AVAILABLE") {
+            let run = tools::run_tool("bash", &ruff_command);
+            let mut output = run.output.trim().to_string();
+            if output.is_empty() {
+                output = if run.ok {
+                    "ok".to_string()
+                } else {
+                    "failed (no output)".to_string()
+                };
+            }
+            results.push(AutoValidationResult {
+                command: ruff_command,
+                ok: run.ok,
+                skipped: false,
+                output: clip_chars(&output, 2400),
+            });
+        } else {
+            results.push(AutoValidationResult {
+                command: ruff_command,
+                ok: false,
+                skipped: true,
+                output: "skipped: Ruff is not installed; no undefined-name check ran".to_string(),
+            });
+        }
     }
 
     results
 }
 
 fn format_auto_validation_summary(results: &[AutoValidationResult]) -> String {
-    let passed = results.iter().filter(|x| x.ok).count();
+    let passed = results.iter().filter(|x| x.ok && !x.skipped).count();
     let total = results.len();
-    let failed = total.saturating_sub(passed);
+    let skipped = results.iter().filter(|x| x.skipped).count();
+    let failed = total.saturating_sub(passed + skipped);
     format!(
-        "auto_validation={} passed={} failed={}",
-        total, passed, failed
+        "auto_validation={} passed={} failed={} skipped={}",
+        total, passed, failed, skipped
     )
 }
 
@@ -14902,6 +14985,7 @@ pub(crate) fn run_auto_test_guards(changed_files: &[String]) -> Vec<AutoValidati
         results.push(AutoValidationResult {
             command,
             ok: run.ok,
+            skipped: false,
             output: clip_chars(&output, 6000),
         });
     }
@@ -17763,6 +17847,7 @@ mod prompt_and_validation_tests {
         apply_adaptive_budgets, estimate_task_complexity,
         parse_auto_limit_duration, parse_auto_loop_limits_from_env, parse_auto_steps_value,
         bash_uses_forbidden_git_branching, bash_uses_uv, build_auto_validation_commands,
+        build_python_ruff_command, format_auto_validation_summary,
         build_chat_no_fabrication_guard, build_manual_chat_guard,
         build_confidence_gate_prompt, cache_read_file_from_tool_result,
         confidence_low_block_reason,
@@ -17774,7 +17859,7 @@ mod prompt_and_validation_tests {
         is_auto_loop_continuable_stop_reason, should_enable_auto_tooling_for_turn, user_disallows_uv,
         user_requests_run_only,
         build_work_prompt,
-        AutoLoopLimits, ConfidenceGateStats,
+        AutoLoopLimits, AutoValidationResult, ConfidenceGateStats,
         ConfidenceLevel, ExecutionSpeed, FileSynopsisCache, PromptProfile, TaskComplexity,
     };
     use crate::config::AppConfig;
@@ -18181,6 +18266,43 @@ mod prompt_and_validation_tests {
     }
 
     #[test]
+    fn build_python_ruff_command_checks_undefined_names_only() {
+        let command = build_python_ruff_command(&[
+            "a.py".to_string(),
+            "nested/b.py".to_string(),
+            "a.py".to_string(),
+        ])
+        .expect("Python files should create a Ruff command");
+        assert_eq!(
+            command,
+            "python -m ruff check --select F821 'a.py' 'nested/b.py'"
+        );
+        assert!(build_python_ruff_command(&[]).is_none());
+    }
+
+    #[test]
+    fn auto_validation_summary_does_not_count_skipped_checks_as_passed() {
+        let summary = format_auto_validation_summary(&[
+            AutoValidationResult {
+                command: "python -m py_compile 'a.py'".to_string(),
+                ok: true,
+                skipped: false,
+                output: "ok".to_string(),
+            },
+            AutoValidationResult {
+                command: "python -m ruff check --select F821 'a.py'".to_string(),
+                ok: false,
+                skipped: true,
+                output: "Ruff is not installed".to_string(),
+            },
+        ]);
+        assert_eq!(
+            summary,
+            "auto_validation=2 passed=1 failed=0 skipped=1"
+        );
+    }
+
+    #[test]
     fn classify_changed_files_buckets_rust_python_node() {
         let (rust, py, node) = super::classify_changed_files(&[
             "src/foo.rs".to_string(),
@@ -18224,6 +18346,7 @@ mod prompt_and_validation_tests {
         let results = vec![super::AutoValidationResult {
             command: "cargo test --offline --quiet --no-fail-fast".to_string(),
             ok: false,
+            skipped: false,
             output: "test failed: assertion left == right\n  left: 4\n  right: 5".to_string(),
         }];
         let msg = super::build_auto_test_feedback_message(&results);

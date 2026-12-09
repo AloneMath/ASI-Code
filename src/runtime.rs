@@ -2172,11 +2172,15 @@ impl Runtime {
         let result = self
             .client
             .complete_streaming_dyn(&request, &mut |delta| streamed.push_str(delta));
-        let text = match result {
+        let response = match result {
             Ok(_r) if !streamed.trim().is_empty() => streamed,
             Ok(r) if !r.text.trim().is_empty() => r.text,
             _ => return None,
         };
+        let text = format!(
+            "Run status: completion was not confirmed (agent stopped: {}). Actions or validations not shown in the evidence remain unverified.\n\n{}",
+            stop_reason, response
+        );
         let input_tokens = request.iter().map(|m| estimate_tokens(&m.content)).sum::<usize>();
         let output_tokens = estimate_tokens(&text);
         self.cumulative_input_tokens += input_tokens;
@@ -3110,7 +3114,7 @@ fn build_wrap_up_evidence(body: &[ChatMessage], max_total_chars: usize) -> Strin
     blocks.join("\n---\n")
 }
 
-const WRAP_UP_SYSTEM_PROMPT: &str = "You are finishing an agent run whose tool budget is exhausted. Tools are disabled: do not request or describe tool calls. Answer the user's task directly from the evidence provided. Be specific and cite file paths. If something could not be checked, say so briefly instead of guessing.";
+const WRAP_UP_SYSTEM_PROMPT: &str = "You are finishing an agent run that stopped before completion. Tools are disabled: do not request or describe tool calls. Do not imply the task is complete merely because this is the final response. State that the run stopped and give the stop reason. Separate evidence-backed work completed from work remaining or unverified. Report only validations shown in the evidence as actually run, and explain their limits (for example, Python syntax compilation does not detect undefined names or prove runtime behavior). Never present plans, intended actions, or inferred outcomes as completed work. Be specific and cite file paths; if evidence is insufficient, say so instead of guessing.";
 
 /// Execute already-approved native tool calls. When every call is a
 /// read/search/web tool they run on scoped threads (results keep call
@@ -4428,7 +4432,7 @@ mod tests {
         parse_hook_failure_policy, parse_hook_json_outcome, parse_json_tool_invocation,
         plugin_hook_matches, score_auto_review_risk, tool_requires_user_confirmation,
         HookFailurePolicy, HookHandlerConfig, PluginHookExecution, ProviderErrorKind,
-        Runtime as RuntimeType, ToolApprovalDecision,
+        Runtime as RuntimeType, ToolApprovalDecision, WRAP_UP_SYSTEM_PROMPT,
     };
     use crate::provider::{ChatMessage, ChatProvider, CompletionResult, StreamingResult};
     use crate::runtime::Runtime;
@@ -5020,11 +5024,22 @@ mod tests {
         let answer = rt
             .wrap_up_without_tools("Find the bugs", "reached max tool steps")
             .expect("wrap-up answer");
+        assert!(answer.text.contains(
+            "Run status: completion was not confirmed (agent stopped: reached max tool steps)"
+        ));
         assert!(answer.text.contains("median()"));
         assert!(!answer.is_tool_result);
         assert_eq!(rt.messages.last().unwrap().role, "assistant");
         assert!(!rt.last_message_is_tool_result());
         assert_tool_protocol_is_paired(&rt.messages);
+    }
+
+    #[test]
+    fn wrap_up_prompt_requires_incomplete_and_validation_limits_to_be_disclosed() {
+        assert!(WRAP_UP_SYSTEM_PROMPT.contains("Do not imply the task is complete"));
+        assert!(WRAP_UP_SYSTEM_PROMPT.contains("work remaining or unverified"));
+        assert!(WRAP_UP_SYSTEM_PROMPT.contains("does not detect undefined names"));
+        assert!(WRAP_UP_SYSTEM_PROMPT.contains("Never present plans"));
     }
 
     #[test]
