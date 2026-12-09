@@ -82,6 +82,7 @@ const SAFE_PROFILE_PERMISSION_MODE: &str = "on-request";
 const SAFE_PROFILE_SANDBOX_MODE: &str = "local";
 const FAST_PROFILE_PERMISSION_MODE: &str = "workspace-write";
 const FAST_PROFILE_SANDBOX_MODE: &str = "disabled";
+const DEFAULT_REPL_AUTO_AGENT_MAX_STEPS: usize = 0;
 
 #[derive(Debug, Parser)]
 #[command(name = "asi", about = "ASI Code terminal agent")]
@@ -140,7 +141,11 @@ enum Command {
         agent: bool,
         #[arg(long, default_value_t = false)]
         secure: bool,
-        #[arg(long, default_value_t = 50, help = "0 means unlimited")]
+        #[arg(
+            long,
+            default_value_t = 0,
+            help = "Maximum tool calls; 0 means unlimited (default)"
+        )]
         agent_max_steps: usize,
         #[arg(long, value_enum, default_value_t = PromptProfile::Standard)]
         profile: PromptProfile,
@@ -1764,7 +1769,8 @@ fn run_repl(
     let mut strict_profile_enabled = profile == PromptProfile::Strict;
     let mut execution_speed = resolve_execution_speed(speed, &cfg);
     cfg.execution_speed = normalize_execution_speed(execution_speed.as_str());
-    let mut repl_auto_loop_limits = parse_auto_loop_limits_from_env(50);
+    let mut repl_auto_loop_limits =
+        parse_auto_loop_limits_from_env(DEFAULT_REPL_AUTO_AGENT_MAX_STEPS);
     let mut previous_auto_loop_stop_reason: Option<String> = None;
     let mut file_synopsis_cache = FileSynopsisCache::default();
     let mut confidence_gate_stats = ConfidenceGateStats::default();
@@ -10443,7 +10449,7 @@ const MAX_AUTO_LOOP_DURATION_SECS: u64 = 7 * 24 * 60 * 60;
 
 fn parse_auto_loop_limits_from_env(default_max_steps: usize) -> AutoLoopLimits {
     let env_steps = parse_usize_env("ASI_AUTO_AGENT_MAX_STEPS", default_max_steps);
-    let max_steps = if env_steps == 0 { None } else { Some(env_steps) };
+    let max_steps = auto_step_limit(env_steps);
 
     // Default wall-clock budget: 30 hours. Overridable via env; the real
     // stop conditions are progress/failure based, so a generous default
@@ -10462,6 +10468,14 @@ fn parse_auto_loop_limits_from_env(default_max_steps: usize) -> AutoLoopLimits {
         max_duration,
         max_no_progress_rounds,
         max_consecutive_constraint_blocks,
+    }
+}
+
+fn auto_step_limit(steps: usize) -> Option<usize> {
+    if steps == 0 {
+        None
+    } else {
+        Some(steps)
     }
 }
 
@@ -17844,7 +17858,7 @@ fn collect_git_info(cwd: &Path) -> String {
 #[cfg(test)]
 mod prompt_and_validation_tests {
     use super::{
-        apply_adaptive_budgets, estimate_task_complexity,
+        apply_adaptive_budgets, auto_step_limit, estimate_task_complexity,
         parse_auto_limit_duration, parse_auto_loop_limits_from_env, parse_auto_steps_value,
         bash_uses_forbidden_git_branching, bash_uses_uv, build_auto_validation_commands,
         build_python_ruff_command, format_auto_validation_summary,
@@ -17861,10 +17875,13 @@ mod prompt_and_validation_tests {
         build_work_prompt,
         AutoLoopLimits, AutoValidationResult, ConfidenceGateStats,
         ConfidenceLevel, ExecutionSpeed, FileSynopsisCache, PromptProfile, TaskComplexity,
+        DEFAULT_REPL_AUTO_AGENT_MAX_STEPS,
     };
+    use super::{Cli, Command};
     use crate::config::AppConfig;
     use crate::runtime::TurnResult;
     use crate::scientific;
+    use clap::Parser;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -22331,6 +22348,31 @@ mod prompt_and_validation_tests {
         assert_eq!(parse_auto_steps_value("inf"), Some(0));
         assert_eq!(parse_auto_steps_value("120"), Some(120));
         assert_eq!(parse_auto_steps_value("bad"), None);
+    }
+
+    #[test]
+    fn interactive_agent_defaults_to_unlimited_tool_steps() {
+        assert_eq!(auto_step_limit(DEFAULT_REPL_AUTO_AGENT_MAX_STEPS), None);
+        assert_eq!(auto_step_limit(24), Some(24));
+
+        let limits = AutoLoopLimits {
+            max_steps: auto_step_limit(DEFAULT_REPL_AUTO_AGENT_MAX_STEPS),
+            max_duration: Duration::from_secs(30 * 60 * 60),
+            max_no_progress_rounds: 12,
+            max_consecutive_constraint_blocks: 3,
+        };
+        let adaptive =
+            apply_adaptive_budgets(limits, TaskComplexity::Simple, false, ExecutionSpeed::Deep);
+        assert_eq!(adaptive.max_steps, None);
+
+        let cli = Cli::try_parse_from(["asi", "prompt", "inspect the project"])
+            .expect("parse prompt command");
+        match cli.command {
+            Some(Command::Prompt {
+                agent_max_steps, ..
+            }) => assert_eq!(agent_max_steps, 0),
+            _ => panic!("expected prompt command"),
+        }
     }
 
     #[test]
