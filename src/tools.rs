@@ -4368,6 +4368,8 @@ pub fn bash(command: &str) -> ToolResult {
         .and_then(|v| v.parse::<usize>().ok())
         .map(|v| v.clamp(100, 50000))
         .unwrap_or(4000);
+    let mut streamed_lines = 0usize;
+    let mut stream_truncation_notified = false;
 
     let shell_command = if cfg!(target_os = "windows") {
         normalize_windows_shell_command(command)
@@ -4464,7 +4466,15 @@ pub fn bash(command: &str) -> ToolResult {
     loop {
         while let Ok(line) = rx.try_recv() {
             if stream_output {
-                eprintln!("BASH | {}", line);
+                if should_stream_bash_line(&mut streamed_lines) {
+                    eprintln!("BASH | {}", line);
+                } else if !stream_truncation_notified {
+                    eprintln!(
+                        "INFO bash output streaming paused after {} lines; the tool result contains captured output (subject to its existing limit).",
+                        BASH_STREAM_MAX_LINES
+                    );
+                    stream_truncation_notified = true;
+                }
             }
             if lines.len() < max_capture_lines {
                 lines.push(line);
@@ -4517,7 +4527,15 @@ pub fn bash(command: &str) -> ToolResult {
 
     while let Ok(line) = rx.try_recv() {
         if stream_output {
-            eprintln!("BASH | {}", line);
+            if should_stream_bash_line(&mut streamed_lines) {
+                eprintln!("BASH | {}", line);
+            } else if !stream_truncation_notified {
+                eprintln!(
+                    "INFO bash output streaming paused after {} lines; the tool result contains captured output (subject to its existing limit).",
+                    BASH_STREAM_MAX_LINES
+                );
+                stream_truncation_notified = true;
+            }
         }
         if lines.len() < max_capture_lines {
             lines.push(line);
@@ -4735,6 +4753,17 @@ pub fn bash(command: &str) -> ToolResult {
         output: text,
     }
 }
+
+const BASH_STREAM_MAX_LINES: usize = 100;
+
+fn should_stream_bash_line(streamed_lines: &mut usize) -> bool {
+    if *streamed_lines >= BASH_STREAM_MAX_LINES {
+        return false;
+    }
+    *streamed_lines += 1;
+    true
+}
+
 pub fn tool_index() -> String {
     [
         "- read_file <path> [start_line] [max_lines]",
@@ -4790,12 +4819,22 @@ mod tests {
         parse_bridge_request, require_script, unity_bridge, BridgeRequest,
         parse_video_capture_request, parse_video_keyframes_request,
         parse_unity_scene_probe_request,
-        probe_diff,
+        probe_diff, should_stream_bash_line, BASH_STREAM_MAX_LINES,
     };
     use std::env;
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn bash_streaming_stops_after_a_bounded_number_of_lines() {
+        let mut streamed = 0;
+        for _ in 0..BASH_STREAM_MAX_LINES {
+            assert!(should_stream_bash_line(&mut streamed));
+        }
+        assert!(!should_stream_bash_line(&mut streamed));
+        assert_eq!(streamed, BASH_STREAM_MAX_LINES);
+    }
 
     // End-to-end smoke test for the engine bridges. We can't assume the
     // user has UE5 / Blender / Unity installed (they're huge), so we spawn

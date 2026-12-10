@@ -576,7 +576,7 @@ pub fn tool_definitions_openai() -> Value {
             "type": "function",
             "function": {
                 "name": "bash",
-                "description": "Execute a shell command. Use for builds, tests, git, package managers. On Windows use PowerShell syntax (`;` separators, not `&&`); this tool already captures stdout/stderr, so `2>&1` is usually unnecessary.",
+                "description": "Execute a shell command. Use for builds, tests, git, and package managers. Prefer glob_search/grep_search for file discovery; avoid unbounded recursive listings and exclude generated/tool-managed directories such as .asi-rust-temp. Keep shell output scoped to what is needed. On Windows use PowerShell syntax (`;` separators, not `&&`); this tool already captures stdout/stderr, so `2>&1` is usually unnecessary.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -912,7 +912,7 @@ pub fn tool_definitions_claude() -> Value {
         },
         {
             "name": "bash",
-            "description": "Execute a shell command. Use for builds, tests, git, package managers. On Windows use PowerShell syntax (`;` separators, not `&&`); this tool already captures stdout/stderr, so `2>&1` is usually unnecessary.",
+            "description": "Execute a shell command. Use for builds, tests, git, and package managers. Prefer glob_search/grep_search for file discovery; avoid unbounded recursive listings and exclude generated/tool-managed directories such as .asi-rust-temp. Keep shell output scoped to what is needed. On Windows use PowerShell syntax (`;` separators, not `&&`); this tool already captures stdout/stderr, so `2>&1` is usually unnecessary.",
             "input_schema": {
                 "type": "object",
                 "properties": {
