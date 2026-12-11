@@ -1,5 +1,7 @@
 ﻿# ASI Code
 
+![ASI Code CLI screenshot](images/asi-code-terminal.png)
+
 [![GitHub Stars](https://img.shields.io/github/stars/AloneMath/ASI-Code?style=flat-square)](https://github.com/AloneMath/ASI-Code/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
