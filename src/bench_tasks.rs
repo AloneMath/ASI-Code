@@ -9,11 +9,14 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+const TASK_SUITE_VERSION: u32 = 1;
 
 struct TaskFile {
     path: &'static str,
@@ -280,6 +283,8 @@ struct TaskSummary {
     runs: usize,
     passes: usize,
     pass_rate: f64,
+    pass_at_1: f64,
+    pass_at_k: f64,
     avg_steps: f64,
     avg_duration_ms: u64,
 }
@@ -296,13 +301,21 @@ struct BaselineDiff {
 struct TasksReport {
     benchmark_id: String,
     suite: String,
+    suite_version: u32,
+    task_suite_sha256: String,
     provider: String,
     model: String,
+    permission_mode: String,
     repeat: usize,
+    pass_k: usize,
+    agent_max_steps: usize,
+    extended_thinking: bool,
     task_count: usize,
     run_count: usize,
     pass_count: usize,
     pass_rate: f64,
+    pass_at_1: f64,
+    pass_at_k: f64,
     total_duration_ms: u64,
     total_cost_usd: f64,
     tasks: Vec<TaskSummary>,
@@ -325,6 +338,52 @@ fn selected_tasks(only: Option<&str>) -> Result<Vec<&'static TaskDef>, String> {
         }
     }
     Ok(out)
+}
+
+fn update_hash_field(hasher: &mut Sha256, value: &[u8]) {
+    hasher.update((value.len() as u64).to_le_bytes());
+    hasher.update(value);
+}
+
+fn task_suite_sha256(tasks: &[&TaskDef]) -> String {
+    let mut hasher = Sha256::new();
+    update_hash_field(&mut hasher, b"asi-code-task-suite");
+    hasher.update(TASK_SUITE_VERSION.to_le_bytes());
+    for task in tasks {
+        update_hash_field(&mut hasher, task.id.as_bytes());
+        update_hash_field(&mut hasher, task.category.as_bytes());
+        update_hash_field(&mut hasher, task.prompt.as_bytes());
+        for file in task.files {
+            update_hash_field(&mut hasher, file.path.as_bytes());
+            hasher.update([u8::from(file.crlf)]);
+            update_hash_field(&mut hasher, file.content.as_bytes());
+        }
+        update_hash_field(&mut hasher, task.hidden_test.as_bytes());
+        hasher.update([u8::from(task.extra_check.is_some())]);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn estimate_pass_at_k(n: usize, correct: usize, k: usize) -> f64 {
+    if k == 0 || k > n {
+        return 0.0;
+    }
+    let incorrect = n.saturating_sub(correct);
+    if incorrect < k {
+        return 100.0;
+    }
+    let probability_all_k_fail = (0..k).fold(1.0, |probability, i| {
+        probability * (incorrect - i) as f64 / (n - i) as f64
+    });
+    (1.0 - probability_all_k_fail) * 100.0
+}
+
+fn mean(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        0.0
+    } else {
+        values.iter().sum::<f64>() / values.len() as f64
+    }
 }
 
 /// Per-task pass rates from a previous report JSON.
@@ -368,7 +427,7 @@ fn diff_against_baseline(
     })
 }
 
-fn summarize(runs: &[TaskRunResult], tasks: &[&TaskDef]) -> Vec<TaskSummary> {
+fn summarize(runs: &[TaskRunResult], tasks: &[&TaskDef], pass_k: usize) -> Vec<TaskSummary> {
     tasks
         .iter()
         .map(|t| {
@@ -381,6 +440,8 @@ fn summarize(runs: &[TaskRunResult], tasks: &[&TaskDef]) -> Vec<TaskSummary> {
                 runs: mine.len(),
                 passes,
                 pass_rate: passes as f64 * 100.0 / n as f64,
+                pass_at_1: estimate_pass_at_k(n, passes, 1),
+                pass_at_k: estimate_pass_at_k(n, passes, pass_k),
                 avg_steps: mine.iter().map(|r| r.agent_steps as f64).sum::<f64>() / n as f64,
                 avg_duration_ms: mine.iter().map(|r| r.duration_ms).sum::<u64>() / n as u64,
             }
@@ -390,13 +451,21 @@ fn summarize(runs: &[TaskRunResult], tasks: &[&TaskDef]) -> Vec<TaskSummary> {
 
 fn render_markdown(r: &TasksReport) -> String {
     let mut s = format!(
-        "# ASI Code task bench `{}`\n\n- provider/model: {} / {}\n- pass: {}/{} ({:.1}%)\n- duration: {:.1}s, cost: {}\n\n",
+        "# ASI Code task bench `{}`\n\n- suite version: `{}`\n- task suite SHA-256: `{}`\n- provider/model: {} / {}\n- permission mode: `{}`\n- agent max steps: `{}`\n- extended thinking: `{}`\n- pass: {}/{} ({:.1}%)\n- pass@1: {:.1}%\n- pass@{}: {:.1}%\n- duration: {:.1}s, cost: {}\n\n",
         r.benchmark_id,
+        r.suite_version,
+        r.task_suite_sha256,
         r.provider,
         r.model,
+        r.permission_mode,
+        r.agent_max_steps,
+        r.extended_thinking,
         r.pass_count,
         r.run_count,
         r.pass_rate,
+        r.pass_at_1,
+        r.pass_k,
+        r.pass_at_k,
         r.total_duration_ms as f64 / 1000.0,
         crate::cost::format_usd(r.total_cost_usd)
     );
@@ -409,14 +478,19 @@ fn render_markdown(r: &TasksReport) -> String {
             if b.improvements.is_empty() { "none".to_string() } else { b.improvements.join("; ") },
         ));
     }
-    s.push_str("| task | category | pass | avg steps | avg time (s) |\n|---|---|---|---|---|\n");
+    s.push_str(&format!(
+        "| task | category | pass | pass@1 | pass@{} | avg steps | avg time (s) |\n|---|---|---|---:|---:|---:|---:|\n",
+        r.pass_k
+    ));
     for t in &r.tasks {
         s.push_str(&format!(
-            "| {} | {} | {}/{} | {:.1} | {:.1} |\n",
+            "| {} | {} | {}/{} | {:.1}% | {:.1}% | {:.1} | {:.1} |\n",
             t.id,
             t.category,
             t.passes,
             t.runs,
+            t.pass_at_1,
+            t.pass_at_k,
             t.avg_steps,
             t.avg_duration_ms as f64 / 1000.0
         ));
@@ -446,6 +520,7 @@ pub(crate) struct TasksOptions {
     pub permission_mode: Option<String>,
     pub agent_max_steps: usize,
     pub repeat: usize,
+    pub pass_k: usize,
     pub out_dir: PathBuf,
     pub only: Option<String>,
     pub baseline: Option<PathBuf>,
@@ -465,12 +540,19 @@ pub(crate) fn run(options: TasksOptions) -> Result<String, String> {
 
 fn run_in_workdirs(options: &TasksOptions, out_dir: &Path) -> Result<String, String> {
     let tasks = selected_tasks(options.only.as_deref())?;
+    let repeat = options.repeat.clamp(1, 20);
+    if options.pass_k == 0 || options.pass_k > repeat {
+        return Err(format!(
+            "--pass-k must be between 1 and the effective --repeat value ({})",
+            repeat
+        ));
+    }
+    let agent_max_steps = options.agent_max_steps.clamp(1, 200);
     let cfg = crate::resolve_cfg(
         options.provider.clone(),
         options.model.clone(),
         options.permission_mode.clone(),
     );
-    let repeat = options.repeat.clamp(1, 20);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -509,7 +591,7 @@ fn run_in_workdirs(options: &TasksOptions, out_dir: &Path) -> Result<String, Str
                 true,
                 false,
                 crate::PromptProfile::Standard,
-                options.agent_max_steps.clamp(1, 200),
+                agent_max_steps,
             );
             let (pass, verifier_output) = verify(task, &dir);
             let (steps, stop, loop_stop, changed, cost, preview) = match run {
@@ -542,8 +624,10 @@ fn run_in_workdirs(options: &TasksOptions, out_dir: &Path) -> Result<String, Str
         }
     }
 
-    let summaries = summarize(&runs, &tasks);
+    let summaries = summarize(&runs, &tasks, options.pass_k);
     let pass_count = runs.iter().filter(|r| r.pass).count();
+    let pass_at_1 = mean(&summaries.iter().map(|task| task.pass_at_1).collect::<Vec<_>>());
+    let pass_at_k = mean(&summaries.iter().map(|task| task.pass_at_k).collect::<Vec<_>>());
     let baseline = match &options.baseline {
         Some(p) => Some(diff_against_baseline(p, &summaries)?),
         None => None,
@@ -551,13 +635,21 @@ fn run_in_workdirs(options: &TasksOptions, out_dir: &Path) -> Result<String, Str
     let report = TasksReport {
         benchmark_id: benchmark_id.clone(),
         suite: "tasks".to_string(),
+        suite_version: TASK_SUITE_VERSION,
+        task_suite_sha256: task_suite_sha256(&tasks),
         provider: cfg.provider.clone(),
         model: cfg.model.clone(),
+        permission_mode: cfg.permission_mode.clone(),
         repeat,
+        pass_k: options.pass_k,
+        agent_max_steps,
+        extended_thinking: cfg.extended_thinking,
         task_count: tasks.len(),
         run_count: runs.len(),
         pass_count,
         pass_rate: pass_count as f64 * 100.0 / runs.len().max(1) as f64,
+        pass_at_1,
+        pass_at_k,
         total_duration_ms: started.elapsed().as_millis() as u64,
         total_cost_usd: runs.iter().map(|r| r.cost_usd).sum(),
         tasks: summaries,
@@ -573,11 +665,14 @@ fn run_in_workdirs(options: &TasksOptions, out_dir: &Path) -> Result<String, Str
     fs::write(&md_path, render_markdown(&report)).map_err(|e| e.to_string())?;
 
     let mut line = format!(
-        "bench_id={} suite=tasks pass={}/{} pass_rate={:.1}% total_cost={} json={} md={}",
+        "bench_id={} suite=tasks pass={}/{} pass_rate={:.1}% pass@1={:.1}% pass@{}={:.1}% total_cost={} json={} md={}",
         report.benchmark_id,
         report.pass_count,
         report.run_count,
         report.pass_rate,
+        report.pass_at_1,
+        report.pass_k,
+        report.pass_at_k,
         crate::cost::format_usd(report.total_cost_usd),
         json_path.display(),
         md_path.display()
@@ -675,6 +770,8 @@ mod tests {
             runs: 1,
             passes: 0,
             pass_rate: rate,
+            pass_at_1: rate,
+            pass_at_k: rate,
             avg_steps: 0.0,
             avg_duration_ms: 0,
         };
@@ -683,6 +780,42 @@ mod tests {
         assert!(diff.regressions[0].starts_with("a:"));
         assert_eq!(diff.improvements.len(), 1);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn pass_at_k_uses_unbiased_sampling_estimator() {
+        assert_eq!(estimate_pass_at_k(5, 0, 1), 0.0);
+        assert!((estimate_pass_at_k(5, 1, 1) - 20.0).abs() < 1e-9);
+        assert!((estimate_pass_at_k(5, 1, 2) - 40.0).abs() < 1e-9);
+        assert_eq!(estimate_pass_at_k(5, 3, 3), 100.0);
+    }
+
+    #[test]
+    fn task_suite_hash_is_stable_and_changes_with_selected_tasks() {
+        let all = TASKS.iter().collect::<Vec<_>>();
+        let first = vec![TASKS.first().unwrap()];
+        assert_eq!(task_suite_sha256(&all), task_suite_sha256(&all));
+        assert_ne!(task_suite_sha256(&all), task_suite_sha256(&first));
+    }
+
+    #[test]
+    fn pass_k_must_fit_the_effective_repeat_count() {
+        assert!(run_in_workdirs(
+            &TasksOptions {
+                provider: None,
+                model: None,
+                permission_mode: None,
+                agent_max_steps: 1,
+                repeat: 2,
+                pass_k: 3,
+                out_dir: PathBuf::new(),
+                only: Some("fix_median_even".to_string()),
+                baseline: None,
+            },
+            Path::new("unused")
+        )
+        .unwrap_err()
+        .contains("--pass-k"));
     }
 
     #[test]

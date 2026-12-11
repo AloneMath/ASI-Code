@@ -40,11 +40,15 @@ pub(crate) fn dispatch(command: crate::Command) -> Result<(), String> {
             project,
             agent_max_steps,
             repeat,
+            pass_k,
             suite,
             out_dir,
             only,
             baseline,
         } => {
+            if !matches!(suite, crate::BenchSuite::Tasks) && pass_k != 1 {
+                return Err("--pass-k is only supported with --suite tasks".to_string());
+            }
             if matches!(suite, crate::BenchSuite::Tasks) {
                 let msg = crate::bench_tasks::run(crate::bench_tasks::TasksOptions {
                     provider,
@@ -52,6 +56,7 @@ pub(crate) fn dispatch(command: crate::Command) -> Result<(), String> {
                     permission_mode,
                     agent_max_steps,
                     repeat,
+                    pass_k,
                     out_dir,
                     only,
                     baseline,

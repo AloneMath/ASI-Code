@@ -496,6 +496,7 @@ cargo run --offline -- repl --speed sprint
 cargo run --offline -- prompt "review this repo" --speed deep --output-format json
 cargo run --offline -- bench --provider deepseek --model deepseek-reasoner --project "<path\to\ASI-Code>" --suite core --agent-max-steps 8 --repeat 1 --out-dir bench_reports
 cargo run --release -- bench --provider deepseek-reasoner --model deepseek-reasoner --project "<path\to\ASI-Code>" --suite gpt53-proxy6d --agent-max-steps 4 --repeat 3 --out-dir bench_reports
+cargo run --release -- bench --suite tasks --provider deepseek --model deepseek-v4-pro --repeat 5 --pass-k 3 --agent-max-steps 12 --out-dir bench_reports
 cargo run --offline -- sessions --limit 20
 cargo run --offline -- self-update --source "<path\to\ASI-Code>\dist\asi-code-windows-x64-0.3.0.zip"
 cargo run --offline -- self-update --source "https://example.com/asi-code-windows-x64-0.3.0.zip" --sha256 "<sha256>"
@@ -517,6 +518,8 @@ cargo run --offline -- plugin trust demo-plugin hash --json
 cargo run --offline -- plugin verify demo-plugin --json
 powershell -ExecutionPolicy Bypass -File .\scripts\windows\benchmark_regression.ps1 -Project "D:\Code" -Agent
 ```
+
+The `tasks` suite runs each hidden-test task in a fresh workspace for every repeat. Reports include per-task pass@1 and the unbiased pass@k estimate, provider and runtime settings, cost, duration, and a SHA-256 fingerprint of the selected task fixtures and hidden tests. Set `--pass-k` to a value from 1 through `--repeat`. This is an agent-run estimate, not a model-only HumanEval score.
 
 ## REPL Slash Commands
 - `/help`, `/status`, `/project [path]`, `/cost`, `/compact`, `/clear`, `/changes`, `/changes clear`, `/changes tail [n]`, `/changes file <pattern>`, `/changes export <path> [md|json] [n]`, `/exit`

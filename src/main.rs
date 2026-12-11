@@ -341,6 +341,9 @@ enum Command {
         agent_max_steps: usize,
         #[arg(long, default_value_t = 1)]
         repeat: usize,
+        /// tasks suite: report the estimated probability of at least one success in k runs.
+        #[arg(long, default_value_t = 1)]
+        pass_k: usize,
         #[arg(long, value_enum, default_value_t = BenchSuite::Core)]
         suite: BenchSuite,
         #[arg(long, default_value = "bench_reports")]
