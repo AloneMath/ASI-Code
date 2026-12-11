@@ -22,6 +22,7 @@ const SIGNAL_DIFF_ADDED: &str = "38;2;215;255;225;48;2;28;82;57";
 const SIGNAL_GRAD_FROM: (u8, u8, u8) = (64, 205, 255);
 const SIGNAL_GRAD_TO: (u8, u8, u8) = (126, 132, 255);
 const SIGNAL_SPINNER_FRAMES: [&str; 6] = ["[=   ]", "[ =  ]", "[  = ]", "[   =]", "[  = ]", "[ =  ]"];
+const NEUTRAL_INDICATOR: &str = "38;2;140;140;140";
 
 pub struct Ui {
     color: bool,
@@ -58,7 +59,7 @@ impl Ui {
         }
         self.rounded_box(
             &[
-                format!("\u{2736} Welcome to {}!", APP_NAME),
+                format!("\u{25CF} Welcome to {}!", APP_NAME),
                 "/help for help, /status for your current setup".to_string(),
                 format!("cwd: {}", cwd),
             ],
@@ -428,7 +429,7 @@ impl Ui {
         }
         format!(
             "{} {}",
-            self.warn("\u{2736} Spinning\u{2026}"),
+            self.paint("\u{25CF} Spinning\u{2026}", self.neutral_indicator_code()),
             self.dim(&format!(
                 "({}s \u{00B7} \u{00D7} {} tokens \u{00B7} esc to interrupt)",
                 elapsed_secs, tokens
@@ -756,6 +757,13 @@ impl Ui {
             "dark-ansi" => "33",
             "light-ansi" => "33",
             _ => "33",
+        }
+    }
+
+    fn neutral_indicator_code(&self) -> &str {
+        match self.theme.as_str() {
+            "dark-ansi" | "light-ansi" => "90",
+            _ => NEUTRAL_INDICATOR,
         }
     }
 
@@ -1152,7 +1160,26 @@ mod tests {
         let w = ui.welcome_card("D:\\test");
         assert!(w.contains('\u{256D}'), "dark theme should keep rounded corners");
         assert!(w.contains('\u{256E}'));
+        assert!(w.contains("\u{25CF} Welcome to ASI Code!"));
+        assert!(!w.contains('\u{2736}'));
         assert!(!w.contains('\u{259B}'), "dark theme should not use cubist blocks");
+    }
+
+    #[test]
+    fn default_spinner_uses_neutral_circle_indicator() {
+        let ui = Ui::new_with(true, "dark");
+        let line = ui.spinning_line(0, 0);
+        assert!(line.contains("\x1b[38;2;140;140;140m\u{25CF} Spinning\u{2026}\x1b[0m"));
+        assert!(line.contains("(0s \u{00B7} \u{00D7} 0 tokens"));
+        assert!(!line.contains('\u{2736}'));
+    }
+
+    #[test]
+    fn ansi_spinner_keeps_ansi_only_indicator_color() {
+        let ui = Ui::new_with(true, "dark-ansi");
+        let line = ui.spinning_line(0, 0);
+        assert!(line.contains("\x1b[90m\u{25CF} Spinning\u{2026}\x1b[0m"));
+        assert!(!line.contains("38;2;"));
     }
 
     #[test]
