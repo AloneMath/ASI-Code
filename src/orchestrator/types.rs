@@ -48,7 +48,7 @@ pub fn classify_tool_call(name: &str) -> ToolCallKind {
     match name {
         "read_file" => ToolCallKind::Read,
         "glob_search" | "grep_search" => ToolCallKind::Search,
-        "web_search" | "web_fetch" => ToolCallKind::Web,
+        "web_search" | "web_fetch" | "arxiv_search" | "arxiv_fetch" => ToolCallKind::Web,
         "bash" => ToolCallKind::Bash,
         "write_file" => ToolCallKind::Write,
         "edit_file" => ToolCallKind::Edit,

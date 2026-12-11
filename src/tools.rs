@@ -116,6 +116,34 @@ impl ToolResult {
     }
 }
 
+fn parse_arxiv_search_args(args: &str) -> (String, usize) {
+    let trimmed = args.trim();
+    let named_query = extract_json_string_arg(trimmed, &["query", "arxiv_query"])
+        .or_else(|| extract_key_value_string_arg(trimmed, &["query", "arxiv_query"]));
+    let named_max_results = extract_json_usize_arg(trimmed, &["max_results"])
+        .or_else(|| extract_key_value_usize_arg(trimmed, &["max_results"]));
+    if let Some(query) = named_query {
+        return (query, named_max_results.unwrap_or(5));
+    }
+
+    let (first, rest) = match trimmed.chars().next() {
+        Some(quote @ ('"' | '\'')) => trimmed[1..]
+            .find(quote)
+            .map(|end| (&trimmed[..end + 2], trimmed[end + 2..].trim()))
+            .unwrap_or(("", "")),
+        _ => ("", ""),
+    };
+    if !first.is_empty()
+        && (first.starts_with('"') || first.starts_with('\''))
+        && !rest.is_empty()
+    {
+        if let Ok(max_results) = rest.parse::<usize>() {
+            return (strip_surrounding_quotes(first).to_string(), max_results);
+        }
+    }
+    (strip_surrounding_quotes(trimmed).to_string(), named_max_results.unwrap_or(5))
+}
+
 pub fn run_tool(name: &str, args: &str) -> ToolResult {
     match name {
         "read_file" => {
@@ -243,6 +271,22 @@ pub fn run_tool(name: &str, args: &str) -> ToolResult {
                 .or_else(|| extract_key_value_string_arg(args.trim(), &["url"]))
                 .unwrap_or_else(|| strip_surrounding_quotes(args.trim()).to_string());
             web_fetch(&url)
+        }
+        "arxiv_search" => {
+            let (query, max_results) = parse_arxiv_search_args(args);
+            match crate::arxiv::search(&query, max_results) {
+                Ok(output) => ToolResult::ok(output),
+                Err(error) => ToolResult::err(error),
+            }
+        }
+        "arxiv_fetch" => {
+            let paper_id = extract_json_string_arg(args.trim(), &["paper_id", "id", "url"])
+                .or_else(|| extract_key_value_string_arg(args.trim(), &["paper_id", "id", "url"]))
+                .unwrap_or_else(|| strip_surrounding_quotes(args.trim()).to_string());
+            match crate::arxiv::fetch(&paper_id) {
+                Ok(output) => ToolResult::ok(output),
+                Err(error) => ToolResult::err(error),
+            }
         }
         "bash" => {
             let cmd = extract_json_string_arg(args.trim(), &["command", "cmd", "shell", "script"])
@@ -631,8 +675,15 @@ fn split_internal_tool_invocation(cmd: &str) -> Option<(String, String)> {
     let name = first.to_ascii_lowercase();
     let internal = matches!(
         name.as_str(),
-        "write_file" | "edit_file" | "read_file" | "glob_search" | "grep_search"
-            | "web_search" | "web_fetch"
+        "write_file"
+            | "edit_file"
+            | "read_file"
+            | "glob_search"
+            | "grep_search"
+            | "web_search"
+            | "web_fetch"
+            | "arxiv_search"
+            | "arxiv_fetch"
     );
     if !internal {
         return None;
@@ -4773,6 +4824,8 @@ pub fn tool_index() -> String {
         "- grep_search <regex> [base_path]",
         "- web_search <query>",
         "- web_fetch <url>",
+        "- arxiv_search <query> [max_results]",
+        "- arxiv_fetch <arxiv_id_or_url>",
         "- bash <command>",
         "- screenshot",
         "- find_window <title>",
@@ -4819,7 +4872,7 @@ mod tests {
         parse_bridge_request, require_script, unity_bridge, BridgeRequest,
         parse_video_capture_request, parse_video_keyframes_request,
         parse_unity_scene_probe_request,
-        probe_diff, should_stream_bash_line, BASH_STREAM_MAX_LINES,
+        parse_arxiv_search_args, probe_diff, should_stream_bash_line, BASH_STREAM_MAX_LINES,
     };
     use std::env;
     use std::fs;
@@ -4834,6 +4887,36 @@ mod tests {
         }
         assert!(!should_stream_bash_line(&mut streamed));
         assert_eq!(streamed, BASH_STREAM_MAX_LINES);
+    }
+
+    #[test]
+    fn arxiv_tool_dispatch_validates_arguments_before_network_access() {
+        let empty_query = run_tool("arxiv_search", r#"{"query":"  ","max_results":3}"#);
+        assert!(!empty_query.ok);
+        assert!(empty_query.output.contains("query is empty"));
+
+        let invalid_id = run_tool(
+            "arxiv_fetch",
+            r#"{"paper_id":"https://example.com/2401.12345"}"#,
+        );
+        assert!(!invalid_id.ok);
+        assert!(invalid_id.output.contains("invalid arXiv paper ID"));
+    }
+
+    #[test]
+    fn arxiv_search_accepts_positional_and_named_arguments() {
+        assert_eq!(
+            parse_arxiv_search_args(r#""large language models" 7"#),
+            ("large language models".to_string(), 7)
+        );
+        assert_eq!(
+            parse_arxiv_search_args(r#"{"query":"cat:cs.AI","max_results":3}"#),
+            ("cat:cs.AI".to_string(), 3)
+        );
+        assert_eq!(
+            parse_arxiv_search_args(r#""machine learning""#),
+            ("machine learning".to_string(), 5)
+        );
     }
 
     // End-to-end smoke test for the engine bridges. We can't assume the

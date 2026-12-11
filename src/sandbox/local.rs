@@ -11,7 +11,7 @@ use super::adapter::{SandboxAdapter, SandboxPreflightContext};
 /// you remember an env var" UX.
 ///
 /// New defaults:
-///   - `web_search`, `web_fetch`: ALLOWED by default (they are explicit network
+///   - `web_search`, `web_fetch`, and arXiv tools: ALLOWED by default (they are explicit network
 ///     tools that the operator chose to expose to the model). Set
 ///     `ASI_SANDBOX_BLOCK_WEB_TOOLS=1` to opt back into the old strict policy.
 ///   - `bash` with networked subcommands (curl/wget/IRM/...): BLOCKED by
@@ -78,7 +78,10 @@ impl SandboxAdapter for LocalSandbox {
             return Ok(());
         }
 
-        if matches!(ctx.tool, "web_search" | "web_fetch") {
+        if matches!(
+            ctx.tool,
+            "web_search" | "web_fetch" | "arxiv_search" | "arxiv_fetch"
+        ) {
             // Allow by default. Only block when the operator opts into the
             // strict legacy policy via ASI_SANDBOX_BLOCK_WEB_TOOLS=1.
             if self.block_web_tools {

@@ -2858,6 +2858,14 @@ fn score_auto_review_risk(tool: &str, args: &str) -> (AutoReviewSeverity, String
             AutoReviewSeverity::Low,
             "external search request".to_string(),
         ),
+        "arxiv_search" => (
+            AutoReviewSeverity::Low,
+            "arXiv paper search request".to_string(),
+        ),
+        "arxiv_fetch" => (
+            AutoReviewSeverity::Low,
+            "arXiv paper fetch request".to_string(),
+        ),
         _ => (
             AutoReviewSeverity::Low,
             "read-only or low-risk tool".to_string(),
@@ -3354,6 +3362,8 @@ fn is_known_tool(name: &str) -> bool {
             | "grep_search"
             | "web_search"
             | "web_fetch"
+            | "arxiv_search"
+            | "arxiv_fetch"
             | "bash"
             | "screenshot"
             | "find_window"
@@ -3383,7 +3393,7 @@ fn compact_tool_result_for_history(tool: &str, text: &str) -> String {
     // auto-compaction handles long-session token pressure.
     let default_limit = match tool {
         "read_file" => 40_000,
-        "web_fetch" => 20_000,
+        "web_fetch" | "arxiv_fetch" => 30_000,
         _ => 16_000,
     };
     let limit = std::env::var("ASI_HISTORY_TOOL_RESULT_MAX_CHARS")
@@ -3600,6 +3610,8 @@ fn normalize_tool_args(name: &str, args: &str) -> String {
         "glob_search"
         | "web_search"
         | "web_fetch"
+        | "arxiv_search"
+        | "arxiv_fetch"
         | "bash"
         | "find_window"
         | "click_text"
@@ -3777,7 +3789,12 @@ fn deny_reason(
     additional_directories: &[PathBuf],
     sandbox_strategy: &SandboxStrategy,
 ) -> Option<String> {
-    if disable_web_tools && matches!(tool, "web_search" | "web_fetch") {
+    if disable_web_tools
+        && matches!(
+            tool,
+            "web_search" | "web_fetch" | "arxiv_search" | "arxiv_fetch"
+        )
+    {
         return Some("web tools are disabled by feature killswitch".to_string());
     }
     if disable_bash_tool && tool == "bash" {
@@ -3816,8 +3833,9 @@ fn deny_reason(
 
     let lvl = level(mode);
     let required = match tool {
-        "read_file" | "glob_search" | "grep_search" | "web_search" | "web_fetch" | "screenshot"
-        | "find_window" | "read_screen_text" | "probe_diff" | "video_keyframes" => 0,
+        "read_file" | "glob_search" | "grep_search" | "web_search" | "web_fetch"
+        | "arxiv_search" | "arxiv_fetch" | "screenshot" | "find_window" | "read_screen_text"
+        | "probe_diff" | "video_keyframes" => 0,
         "write_file"
         | "edit_file"
         | "bash"

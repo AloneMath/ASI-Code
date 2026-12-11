@@ -617,6 +617,35 @@ pub fn tool_definitions_openai() -> Value {
         {
             "type": "function",
             "function": {
+                "name": "arxiv_search",
+                "description": "Search arXiv papers by topic or arXiv query syntax. Returns titles, authors, categories, publication dates, abstracts, and paper IDs. Use arxiv_fetch to inspect a selected paper.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Research topic or arXiv query terms"},
+                        "max_results": {"type": "integer", "description": "Maximum papers to return (1-20, default 5)"}
+                    },
+                    "required": ["query"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "arxiv_fetch",
+                "description": "Fetch arXiv paper metadata and abstract, plus readable HTML full text when available. Accepts an arXiv ID or arxiv.org abstract/PDF URL.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "paper_id": {"type": "string", "description": "arXiv ID such as 2401.12345 or hep-th/9901001, optionally with version"}
+                    },
+                    "required": ["paper_id"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "screenshot",
                 "description": "Capture the current screen and return base64 PNG data plus dimensions.",
                 "parameters": {
@@ -944,6 +973,29 @@ pub fn tool_definitions_claude() -> Value {
             }
         },
         {
+            "name": "arxiv_search",
+            "description": "Search arXiv papers by topic or arXiv query syntax. Returns titles, authors, categories, publication dates, abstracts, and paper IDs. Use arxiv_fetch to inspect a selected paper.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Research topic or arXiv query terms"},
+                    "max_results": {"type": "integer", "description": "Maximum papers to return (1-20, default 5)"}
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "arxiv_fetch",
+            "description": "Fetch arXiv paper metadata and abstract, plus readable HTML full text when available. Accepts an arXiv ID or arxiv.org abstract/PDF URL.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "paper_id": {"type": "string", "description": "arXiv ID such as 2401.12345 or hep-th/9901001, optionally with version"}
+                },
+                "required": ["paper_id"]
+            }
+        },
+        {
             "name": "screenshot",
             "description": "Capture the current screen and return base64 PNG data plus dimensions.",
             "input_schema": {
@@ -1182,6 +1234,28 @@ pub fn tool_call_to_legacy_args(name: &str, arguments: &str) -> String {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
+        "arxiv_search" => {
+            let query = args
+                .get("query")
+                .or_else(|| args.get("arxiv_query"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let max_results = args.get("max_results").and_then(Value::as_u64);
+            let mut normalized = serde_json::json!({ "query": query });
+            if let Some(count) = max_results {
+                normalized["max_results"] = serde_json::json!(count);
+            }
+            normalized.to_string()
+        }
+        "arxiv_fetch" => {
+            let paper_id = args
+                .get("paper_id")
+                .or_else(|| args.get("id"))
+                .or_else(|| args.get("url"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            serde_json::json!({ "paper_id": paper_id }).to_string()
+        }
         "screenshot" => String::new(),
         "find_window" => args
             .get("title")
@@ -2344,8 +2418,9 @@ mod tests {
     use super::{
         append_tool_call_value, apply_openai_model_parameters, build_openai_api_messages,
         flip_openai_parameter_variant, parse_openai_json_response, tool_arguments_string,
-        tool_call_to_legacy_args, uses_modern_openai_parameters, ChatMessage, ToolCallFunction,
-        ToolCallSpec, validate_openai_compatible_endpoint,
+        tool_call_to_legacy_args, tool_definitions_claude, tool_definitions_openai,
+        uses_modern_openai_parameters, validate_openai_compatible_endpoint, ChatMessage,
+        ToolCallFunction, ToolCallSpec,
     };
     use serde_json::Value;
 
@@ -2356,6 +2431,37 @@ mod tests {
         let expected_json: Value =
             serde_json::from_str(args).expect("test input should be valid JSON");
         assert_eq!(actual_json, expected_json);
+    }
+
+    #[test]
+    fn arxiv_tools_are_available_to_both_provider_tool_schemas() {
+        let openai = tool_definitions_openai();
+        let claude = tool_definitions_claude();
+        for name in ["arxiv_search", "arxiv_fetch"] {
+            assert!(openai.as_array().unwrap().iter().any(|tool| {
+                tool.pointer("/function/name").and_then(Value::as_str) == Some(name)
+            }));
+            assert!(claude
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| { tool.get("name").and_then(Value::as_str) == Some(name) }));
+        }
+    }
+
+    #[test]
+    fn arxiv_tool_arguments_are_normalized_for_runtime_dispatch() {
+        let search = tool_call_to_legacy_args(
+            "arxiv_search",
+            r#"{"query":"diffusion models","max_results":3}"#,
+        );
+        let search: Value = serde_json::from_str(&search).unwrap();
+        assert_eq!(search["query"], "diffusion models");
+        assert_eq!(search["max_results"], 3);
+
+        let fetch = tool_call_to_legacy_args("arxiv_fetch", r#"{"paper_id":"2401.12345v2"}"#);
+        let fetch: Value = serde_json::from_str(&fetch).unwrap();
+        assert_eq!(fetch["paper_id"], "2401.12345v2");
     }
 
     #[test]

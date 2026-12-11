@@ -3,6 +3,7 @@ mod agentd;
 mod audit;
 mod autoresearch;
 mod oasis_engine;
+mod arxiv;
 mod bench;
 mod bench_tasks;
 mod config;
@@ -11131,6 +11132,8 @@ fn looks_like_malformed_toolcall_output(text: &str) -> bool {
         "bash",
         "web_search",
         "web_fetch",
+        "arxiv_search",
+        "arxiv_fetch",
         "screenshot",
         "find_window",
         "click",
@@ -11264,6 +11267,8 @@ fn looks_like_fabricated_tool_result_output(text: &str) -> bool {
         || lower.contains("[grep_search:")
         || lower.contains("[web_search:")
         || lower.contains("[web_fetch:")
+        || lower.contains("[arxiv_search:")
+        || lower.contains("[arxiv_fetch:")
         || lower.contains("[screenshot:")
         || lower.contains("[find_window:")
         || lower.contains("[click:")
@@ -11346,6 +11351,8 @@ fn looks_like_execution_ready_line(line: &str) -> bool {
         || lower.starts_with("<edit_file")
         || lower.starts_with("<web_search")
         || lower.starts_with("<web_fetch")
+        || lower.starts_with("<arxiv_search")
+        || lower.starts_with("<arxiv_fetch")
         || lower.starts_with("<bash")
         || lower.starts_with("<screenshot")
         || lower.starts_with("<find_window")
@@ -11378,6 +11385,8 @@ fn looks_like_execution_ready_line(line: &str) -> bool {
         "bash ",
         "web_search ",
         "web_fetch ",
+        "arxiv_search ",
+        "arxiv_fetch ",
         "screenshot",
         "find_window ",
         "click ",
@@ -15782,7 +15791,7 @@ pub(crate) fn format_context_contract_header(
         .unwrap_or_else(|| "none".to_string());
 
     format!(
-        "Context Contract:\nmode={} speed={} permission_mode={} tools=[read_file,write_file,edit_file,glob_search,grep_search,web_search,web_fetch,bash,screenshot,find_window,click,click_text,type_text,read_screen_text,ue5_bridge,ue5_scene_probe,blender_bridge,blender_scene_probe,unity_bridge,unity_scene_probe,probe_diff,video_capture,video_keyframes]\nconstraints={} budget={{steps:{},duration_secs:{},no_progress:{},constraint_blocks:{}}}\nprevious_loop_stop_reason={}",
+        "Context Contract:\nmode={} speed={} permission_mode={} tools=[read_file,write_file,edit_file,glob_search,grep_search,web_search,web_fetch,arxiv_search,arxiv_fetch,bash,screenshot,find_window,click,click_text,type_text,read_screen_text,ue5_bridge,ue5_scene_probe,blender_bridge,blender_scene_probe,unity_bridge,unity_scene_probe,probe_diff,video_capture,video_keyframes]\nconstraints={} budget={{steps:{},duration_secs:{},no_progress:{},constraint_blocks:{}}}\nprevious_loop_stop_reason={}",
         mode,
         speed.as_str(),
         rt.permission_mode,
@@ -16272,6 +16281,8 @@ fn build_repl_help_topics_text() -> String {
         format_help_command_line("/help toolcall grep_search", "Detailed grep_search tool guide."),
         format_help_command_line("/help toolcall web_search", "Detailed web_search tool guide."),
         format_help_command_line("/help toolcall web_fetch", "Detailed web_fetch tool guide."),
+        format_help_command_line("/help toolcall arxiv_search", "Search arXiv papers by topic."),
+        format_help_command_line("/help toolcall arxiv_fetch", "Fetch an arXiv paper's metadata, abstract, and available full text."),
         format_help_command_line("/help toolcall bash", "Detailed bash tool guide."),
         format_help_command_line("/help toolcall screenshot", "Detailed screenshot tool guide."),
         format_help_command_line("/help toolcall find_window", "Detailed find_window tool guide."),
@@ -16328,6 +16339,8 @@ fn repl_help_search_index() -> &'static [(&'static str, &'static str)] {
         ("toolcall grep_search", "Search text patterns across files"),
         ("toolcall web_search", "Search the web and return snippets"),
         ("toolcall web_fetch", "Fetch and parse webpage content"),
+        ("toolcall arxiv_search", "Search arXiv papers and abstracts"),
+        ("toolcall arxiv_fetch", "Fetch an arXiv paper and available full text"),
         ("toolcall bash", "Run shell commands in the project context"),
         ("toolcall screenshot", "Capture screen as base64 PNG payload"),
         ("toolcall find_window", "Find visible windows by title query"),
@@ -16784,6 +16797,10 @@ Tools:
   Example: /toolcall web_search \"rust clap derive examples\"
 - web_fetch: Fetch and parse webpage content.
   Example: /toolcall web_fetch \"https://example.com\"
+- arxiv_search: Search arXiv papers by topic.
+  Example: /toolcall arxiv_search \"large language model reasoning\" 5
+- arxiv_fetch: Fetch paper metadata, abstract, and HTML full text when available.
+  Example: /toolcall arxiv_fetch \"2401.12345v2\"
 - bash: Execute shell command in current project.
   Example: /toolcall bash \"cargo test --release\"
 - screenshot: Capture screen and return base64 PNG payload.
@@ -17141,6 +17158,38 @@ Example:
 
 Notes:
 - Use after web_search to inspect a specific source URL.",
+        ),
+        "toolcall arxiv_search" => Some(
+            "Help Topic: /toolcall arxiv_search
+
+Purpose:
+Search arXiv papers by topic and return metadata plus abstracts.
+
+Usage:
+/toolcall arxiv_search <query> [max_results]
+
+Example:
+/toolcall arxiv_search \"large language model reasoning\" 5
+
+Notes:
+- max_results is between 1 and 20 (default 5).
+- For advanced arXiv query syntax, include category terms such as cat:cs.AI.",
+        ),
+        "toolcall arxiv_fetch" => Some(
+            "Help Topic: /toolcall arxiv_fetch
+
+Purpose:
+Retrieve paper metadata, abstract, and readable HTML full text when arXiv provides it.
+
+Usage:
+/toolcall arxiv_fetch <arxiv_id_or_url>
+
+Examples:
+/toolcall arxiv_fetch \"2401.12345v2\"
+/toolcall arxiv_fetch \"https://arxiv.org/abs/2401.12345\"
+
+Notes:
+- Older papers may not have HTML full text; the tool returns a PDF link and abstract.",
         ),
         "toolcall screenshot" => Some(
             "Help Topic: /toolcall screenshot
@@ -17700,6 +17749,14 @@ fn build_repl_help_text() -> String {
             "Fetch and parse webpage content.",
         ),
         format_help_command_line(
+            "/toolcall arxiv_search <query> [max_results]",
+            "Search arXiv papers and return abstracts.",
+        ),
+        format_help_command_line(
+            "/toolcall arxiv_fetch <arxiv_id_or_url>",
+            "Fetch paper metadata, abstract, and available full text.",
+        ),
+        format_help_command_line(
             "/toolcall bash <command>",
             "Execute shell command in current project.",
         ),
@@ -17768,7 +17825,7 @@ fn build_repl_help_text() -> String {
             "Convenience desktop control command family.",
         ),
         format_help_command_line(
-            "/help toolcall <read_file|write_file|edit_file|glob_search|grep_search|web_search|web_fetch|bash|screenshot|find_window|click|click_text|type_text|read_screen_text|ue5_bridge|ue5_scene_probe|blender_bridge|blender_scene_probe|unity_bridge|unity_scene_probe|probe_diff|video_capture|video_keyframes>",
+            "/help toolcall <read_file|write_file|edit_file|glob_search|grep_search|web_search|web_fetch|arxiv_search|arxiv_fetch|bash|screenshot|find_window|click|click_text|type_text|read_screen_text|ue5_bridge|ue5_scene_probe|blender_bridge|blender_scene_probe|unity_bridge|unity_scene_probe|probe_diff|video_capture|video_keyframes>",
             "Show detailed guide for one tool.",
         ),
         "".to_string(),

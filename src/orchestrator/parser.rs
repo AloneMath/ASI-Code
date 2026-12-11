@@ -2085,10 +2085,29 @@ fn infer_tool_name_from_legacy_args(args: &[String]) -> Option<&'static str> {
     let has_command = has_key("command");
     let has_pattern = has_key("pattern");
     let has_query = has_key("query");
+    let has_arxiv_query = has_key("arxiv_query");
+    let has_max_results = has_key("max_results");
+    let has_paper_id = has_key("paper_id") || has_key("id");
     let has_url = has_key("url");
 
     if has_command {
         return Some("bash");
+    }
+    if has_paper_id {
+        return Some("arxiv_fetch");
+    }
+    if has_arxiv_query {
+        return Some("arxiv_search");
+    }
+    if has_query && has_max_results {
+        return Some("arxiv_search");
+    }
+    if has_url
+        && args
+            .iter()
+            .any(|arg| arg.to_ascii_lowercase().contains("arxiv.org/"))
+    {
+        return Some("arxiv_fetch");
     }
     if has_url {
         return Some("web_fetch");
@@ -2800,6 +2819,8 @@ fn is_known_tool_name(name: &str) -> bool {
             | "grep_search"
             | "web_search"
             | "web_fetch"
+            | "arxiv_search"
+            | "arxiv_fetch"
             | "bash"
             | "screenshot"
             | "find_window"
@@ -2965,6 +2986,8 @@ fn parse_function_style(rest: &str) -> Option<(String, String)> {
             | "grep_search"
             | "web_search"
             | "web_fetch"
+            | "arxiv_search"
+            | "arxiv_fetch"
             | "bash"
             | "screenshot"
             | "find_window"
@@ -3095,7 +3118,31 @@ fn normalize_arg_token(token: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_tool_calls, extract_tool_calls_strict, parse_toolcall_line};
+    use super::{
+        extract_tool_calls, extract_tool_calls_strict, infer_tool_name_from_legacy_args,
+        parse_toolcall_line,
+    };
+
+    #[test]
+    fn infers_arxiv_legacy_tool_calls() {
+        assert_eq!(
+            infer_tool_name_from_legacy_args(&[
+                "query=\"diffusion models\"".to_string(),
+                "max_results=5".to_string()
+            ]),
+            Some("arxiv_search")
+        );
+        assert_eq!(
+            infer_tool_name_from_legacy_args(&["id=\"2401.12345\"".to_string()]),
+            Some("arxiv_fetch")
+        );
+        assert_eq!(
+            infer_tool_name_from_legacy_args(&[
+                "url=\"https://arxiv.org/abs/2401.12345\"".to_string()
+            ]),
+            Some("arxiv_fetch")
+        );
+    }
 
     #[test]
     fn strict_ignores_fenced_shell_blocks_in_final_answer() {

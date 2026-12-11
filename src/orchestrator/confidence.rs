@@ -139,7 +139,7 @@ pub(crate) fn build_confidence_gate_prompt(
 ) -> String {
     let assistant_excerpt = clip_chars(original_text.trim(), 600);
     format!(
-        "{context_contract}\n\nConfidence Gate: detected {risky_calls} risky toolcall(s) (write_file/edit_file/bash) and {safe_calls} non-risky toolcall(s) in your previous response.\nBefore any risky toolcall execution, output exactly this block first:\nConfidence Declaration:\nconfidence_level: <low|medium|high>\nreason: <one concise sentence>\nThen output toolcalls.\nIf confidence_level is low, output only read_file/glob_search/grep_search/web_search/web_fetch toolcalls and avoid write_file/edit_file/bash for this turn.\n\nPrevious assistant output excerpt:\n{assistant_excerpt}"
+        "{context_contract}\n\nConfidence Gate: detected {risky_calls} risky toolcall(s) (write_file/edit_file/bash) and {safe_calls} non-risky toolcall(s) in your previous response.\nBefore any risky toolcall execution, output exactly this block first:\nConfidence Declaration:\nconfidence_level: <low|medium|high>\nreason: <one concise sentence>\nThen output toolcalls.\nIf confidence_level is low, output only read_file/glob_search/grep_search/web_search/web_fetch/arxiv_search/arxiv_fetch toolcalls and avoid write_file/edit_file/bash for this turn.\n\nPrevious assistant output excerpt:\n{assistant_excerpt}"
     )
 }
 
